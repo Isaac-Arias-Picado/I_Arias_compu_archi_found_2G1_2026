@@ -34,6 +34,34 @@ class ClangProgramTests(unittest.TestCase):
         self.assertEqual(matrix, [(i + 1) * (j + 1) for i in range(3) for j in range(3)])
 
 
+class ClangTextProgramTests(unittest.TestCase):
+    def test_functions_pointers_and_globals(self):
+        program, cpu = run_program("clang_text_processing.s")
+        symbols = program.symbols
+        self.assertIsNone(cpu.fault)
+        # procesar_texto va antes que main, asi que la ejecucion no empieza en 0
+        self.assertEqual((symbols["procesar_texto"], program.entry), (0, symbols["main"]))
+        self.assertGreater(program.entry, 0)
+        self.assertEqual(cpu.exit_code, 0)
+        # "Hola" con +2 en cada caracter es "Jqnc": 74 + 113 + 110 + 99 = 396, mas 1000
+        self.assertEqual(cpu.memory.read(symbols["g_resultado"], 4), 1396)
+        self.assertEqual(cpu.memory.read(symbols["g_short_final"], 2), 1396)
+        self.assertEqual(cpu.memory.read(symbols["g_char_final"], 1), ord("J"))
+
+    def test_string_modified_in_stack(self):
+        _, cpu = run_program("clang_text_processing.s")
+        base = cpu.memory_size - 32
+        text = bytes(cpu.memory.read(base + 12 + i, 1) for i in range(5))
+        self.assertEqual(text, b"Jqnc\x00")
+
+    def test_globals_live_after_code(self):
+        program, _ = run_program("clang_text_processing.s")
+        symbols = program.symbols
+        self.assertEqual(symbols["g_short_final"] - symbols["g_resultado"], 4)
+        self.assertEqual(symbols["g_char_final"] - symbols["g_short_final"], 2)
+        self.assertGreater(symbols["g_resultado"], symbols["main"])
+
+
 class ClangFloatProgramTests(unittest.TestCase):
     def test_float_and_double(self):
         program, cpu = run_program("clang_float_double.s")
