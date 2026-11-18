@@ -1,3 +1,4 @@
+from core.fregisters import FloatRegisterFile
 from core.memory import DEFAULT_SIZE, Memory
 from core.registers import RegisterFile
 from cpu.semantics import REG_RA, REG_SP
@@ -22,6 +23,7 @@ class Processor:
         self.memory = Memory(self.memory_size)
         self.program.load_into(self.memory)
         self.regs = RegisterFile()
+        self.fregs = FloatRegisterFile()
         self.regs.write(REG_SP, self.memory_size)
         self.regs.write(REG_RA, self.memory_size)
         self.pc = self.program.entry
@@ -63,6 +65,7 @@ class Processor:
             "time_ns": self.time_ns,
             "pc": self.pc,
             "regs": self.regs.dump(),
+            "fregs": self.fregs.dump(),
             "memory": self.memory.dump(),
             "stages": self.stages(),
             "active_modules": sorted(self.active_modules),

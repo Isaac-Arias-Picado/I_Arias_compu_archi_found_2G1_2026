@@ -1,4 +1,5 @@
-from cpu.semantics import LOAD_INFO, STORE_WIDTH
+from cpu.semantics import FP_LOAD_INFO, FP_STORE_WIDTH, LOAD_INFO, STORE_WIDTH
+from isa.instructions import FP_FORMS
 
 ALWAYS_ACTIVE = {"pc", "imem", "control"}
 
@@ -6,7 +7,16 @@ ALWAYS_ACTIVE = {"pc", "imem", "control"}
 def modules_used(instr):
     name = instr.name
     modules = set(ALWAYS_ACTIVE)
-    if instr.fmt == "R":
+    if name in FP_LOAD_INFO:
+        modules |= {"regfile", "immgen", "alu", "dmem", "fregfile", "writeback"}
+    elif name in FP_STORE_WIDTH:
+        modules |= {"regfile", "immgen", "alu", "dmem", "fregfile"}
+    elif name in FP_FORMS:
+        form = FP_FORMS[name]
+        modules |= {"fregfile", "fpu", "writeback"}
+        if "x" in (form.dest, form.src1):
+            modules.add("regfile")
+    elif instr.fmt == "R":
         modules |= {"regfile", "alu", "writeback"}
     elif name in LOAD_INFO:
         modules |= {"regfile", "immgen", "alu", "dmem", "writeback"}

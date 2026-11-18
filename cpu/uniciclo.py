@@ -2,7 +2,10 @@ from core.alu import alu, branch_taken
 from core.memory import MemoryAccessError
 from cpu.base import ExecutionError, Processor
 from cpu.control import modules_used
-from cpu.semantics import ALU_IMM, LOAD_INFO, REG_A0, REG_A7, STORE_WIDTH, SYSCALL_EXIT
+from cpu.semantics import (
+    ALU_IMM, FP_LOAD_INFO, FP_STORE_WIDTH, LOAD_INFO, REG_A0, REG_A7, STORE_WIDTH,
+    SYSCALL_EXIT, execute_fp, fp_load, fp_store_value,
+)
 from isa.decoder import DecodeError, decode, sign_extend
 from isa.disasm import format_instruction
 
@@ -50,6 +53,12 @@ class Uniciclo(Processor):
             regs.write(i.rd, sign_extend(value, 8 * width) if signed else value)
         elif name in STORE_WIDTH:
             mem.write((a + i.imm) & MASK32, STORE_WIDTH[name], b)
+        elif name in FP_LOAD_INFO:
+            fp_load(i, self.fregs, mem.read((a + i.imm) & MASK32, FP_LOAD_INFO[name]))
+        elif name in FP_STORE_WIDTH:
+            mem.write((a + i.imm) & MASK32, FP_STORE_WIDTH[name], fp_store_value(i, self.fregs))
+        elif i.fmt in ("F", "F4"):
+            execute_fp(i, regs, self.fregs)
         elif i.fmt == "B":
             if branch_taken(name, a, b):
                 next_pc = pc + i.imm
