@@ -62,6 +62,32 @@ class ClangTextProgramTests(unittest.TestCase):
         self.assertGreater(symbols["g_resultado"], symbols["main"])
 
 
+class ClangSwitchRecursionTests(unittest.TestCase):
+    def test_array_switch_and_recursion(self):
+        program, cpu = run_program("clang_switch_recursion.s")
+        symbols = program.symbols
+        self.assertIsNone(cpu.fault)
+        self.assertEqual(cpu.exit_code, 0)
+        # suma de arreglo_global (150) mas la primera letra de mensaje_global ('R' = 82)
+        self.assertEqual(cpu.memory.read(symbols["g_resultado_arreglo"], 4), 232)
+        self.assertEqual(cpu.memory.read(symbols["g_resultado_switch"], 4), 400)
+        self.assertEqual(cpu.memory.read(symbols["g_resultado_recursion"], 4), 120)
+        self.assertEqual(cpu.regs.read(2), cpu.memory_size)
+
+    def test_jump_table_points_to_cases(self):
+        program, cpu = run_program("clang_switch_recursion.s")
+        symbols = program.symbols
+        table = [cpu.memory.read(symbols[".LJTI1_0"] + 4 * i, 4) for i in range(5)]
+        self.assertEqual(table, [symbols[f".LBB1_{n}"] for n in range(2, 7)])
+
+    def test_globals_were_aligned_without_directives(self):
+        program, _ = run_program("clang_switch_recursion.s")
+        symbols = program.symbols
+        self.assertEqual(symbols["mensaje_global"] % 4, 0)
+        self.assertEqual(symbols["g_resultado_arreglo"] % 4, 0)
+        self.assertGreater(symbols["g_resultado_arreglo"], symbols["mensaje_global"] + 6)
+
+
 class ClangFloatProgramTests(unittest.TestCase):
     def test_float_and_double(self):
         program, cpu = run_program("clang_float_double.s")
