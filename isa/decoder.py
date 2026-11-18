@@ -18,6 +18,8 @@ class Instruction:
     rs2: int = 0
     imm: int = 0
     word: int = 0
+    rs3: int = 0
+    rm: int = 0
 
 
 def sign_extend(value, bits):
@@ -90,6 +92,17 @@ def decode(word):
             return make(ins.I_ALU_BY_F3[f3], "I", rd=rd, rs1=rs1, imm=imm_i(word))
     if opcode == ins.OP_REG and (f3, f7) in ins.R_BY_KEY:
         return make(ins.R_BY_KEY[(f3, f7)], "R", rd=rd, rs1=rs1, rs2=rs2)
+    if opcode == ins.OP_LOAD_FP and f3 in ins.FP_LOAD_BY_F3:
+        return make(ins.FP_LOAD_BY_F3[f3], "I", rd=rd, rs1=rs1, imm=imm_i(word))
+    if opcode == ins.OP_STORE_FP and f3 in ins.FP_STORE_BY_F3:
+        return make(ins.FP_STORE_BY_F3[f3], "S", rs1=rs1, rs2=rs2, imm=imm_s(word))
+    if opcode == ins.OP_FP or opcode in ins.FP_FUSED_OPCODES:
+        fused = opcode != ins.OP_FP
+        key = (opcode, None if fused else f7 >> 2, f7 & 3)
+        for form in ins.FP_BY_KEY.get(key, ()):
+            if (form.f3 is None or form.f3 == f3) and (form.rs2 is None or form.rs2 == rs2):
+                return make(form.name, "F4" if fused else "F", rd=rd, rs1=rs1, rs2=rs2,
+                            rs3=word >> 27 if fused else 0, rm=f3)
     if opcode == ins.OP_FENCE:
         return make("fence", "I")
     if opcode == ins.OP_SYSTEM and f3 == 0:
