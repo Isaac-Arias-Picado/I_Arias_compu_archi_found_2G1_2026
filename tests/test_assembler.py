@@ -137,6 +137,57 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(m.read(p.symbols["arr"], 4), 7)
 
 
+class AlignmentTests(unittest.TestCase):
+    FILTERED = """
+main:
+        ret
+msg:
+        .asciz  "RISC-V"
+val:
+        .word   5
+flag:
+        .byte   1
+half:
+        .half   7
+big:
+        .double 1.5
+tail:
+        .byte   2
+"""
+
+    def test_natural_alignment_of_data(self):
+        p = assemble(self.FILTERED)
+        s = p.symbols
+        self.assertEqual((s["msg"], s["val"], s["flag"], s["half"], s["big"]), (4, 12, 16, 18, 24))
+        self.assertEqual(s["val"] % 4, 0)
+        self.assertEqual(s["half"] % 2, 0)
+        self.assertEqual(s["big"] % 8, 0)
+
+    def test_values_stay_at_their_labels(self):
+        p = assemble(self.FILTERED)
+        s = p.symbols
+        self.assertEqual(p.text[s["val"]:s["val"] + 4], (5).to_bytes(4, "little"))
+        self.assertEqual(p.text[s["half"]:s["half"] + 2], (7).to_bytes(2, "little"))
+        self.assertEqual(p.text[s["msg"]:s["msg"] + 7], b"RISC-V\x00")
+
+    def test_bytes_and_strings_are_not_aligned(self):
+        p = assemble('a:\n .byte 1\nb:\n .byte 2\nc:\n .string "x"\nd:\n .byte 3\n')
+        self.assertEqual([p.symbols[k] for k in "abcd"], [0, 1, 2, 4])
+
+    def test_instruction_after_data_is_aligned(self):
+        p = assemble('.string "abc"\nmain:\n nop\n')
+        self.assertEqual((p.symbols["main"], p.entry), (4, 4))
+
+    def test_data_section_alignment(self):
+        p = assemble(".data\n.byte 1\nx:\n.word 9\ny:\n.double 2.0\n")
+        self.assertEqual(p.symbols["x"] - p.data_base, 4)
+        self.assertEqual(p.symbols["y"] - p.data_base, 8)
+
+    def test_byte_order_mark_is_ignored(self):
+        p = assemble("\ufeffmain:\n        nop\n")
+        self.assertEqual((p.entry, len(p.listing)), (0, 1))
+
+
 class ErrorTests(unittest.TestCase):
     def test_errors(self):
         for source in (

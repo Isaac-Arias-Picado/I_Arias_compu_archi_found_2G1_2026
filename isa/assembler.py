@@ -24,6 +24,11 @@ WORD_DIRECTIVES = {
     ".byte": 1,
     ".quad": 8, ".8byte": 8, ".dword": 8,
 }
+NATURAL_ALIGNMENT = {
+    ".half": 2, ".short": 2, ".2byte": 2, ".hword": 2,
+    ".word": 4, ".4byte": 4, ".long": 4, ".float": 4,
+    ".quad": 8, ".8byte": 8, ".dword": 8, ".double": 8,
+}
 IGNORED_DIRECTIVES = {
     ".globl", ".global", ".local", ".weak", ".type", ".size", ".file",
     ".ident", ".option", ".attribute", ".addrsig", ".addrsig_sym",
@@ -257,9 +262,8 @@ class _Assembler:
         cur = "text"
         for st in self.statements:
             try:
-                is_instruction = st.name is not None and not st.name.startswith(".")
-                if is_instruction and cur == "text":
-                    buf["text"] += bytes(-len(buf["text"]) % 4)
+                alignment = self._natural_alignment(st)
+                buf[cur] += bytes(-len(buf[cur]) % alignment)
                 for label in st.labels:
                     if label in self._labels:
                         raise AssemblerError(f"etiqueta repetida: {label}")
@@ -278,6 +282,14 @@ class _Assembler:
             except AssemblerError as e:
                 raise AssemblerError(f"linea {st.line}: {e}") from None
         return buf, self._labels, listing
+
+    @staticmethod
+    def _natural_alignment(st):
+        if st.name is None:
+            return 1
+        if st.name.startswith("."):
+            return NATURAL_ALIGNMENT.get(st.name, 1)
+        return 4
 
     def _directive(self, st, cur, buf):
         n, a = st.name, st.args
@@ -631,4 +643,4 @@ class _Assembler:
 
 
 def assemble(text):
-    return _Assembler(text).run()
+    return _Assembler(text.lstrip("﻿")).run()
