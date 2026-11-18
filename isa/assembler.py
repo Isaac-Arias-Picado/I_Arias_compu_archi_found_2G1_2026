@@ -2,6 +2,7 @@ import re
 import struct
 from dataclasses import dataclass
 
+from core.fregisters import FREG_INDEX
 from core.registers import REG_INDEX
 from isa import instructions as ins
 from isa.decoder import sign_extend
@@ -390,6 +391,40 @@ class _Assembler:
             raise AssemblerError(f"registro invalido: {token}")
         return REG_INDEX[name]
 
+    def _freg(self, token):
+        name = token.strip().lower()
+        if name not in FREG_INDEX:
+            raise AssemblerError(f"registro de punto flotante invalido: {token}")
+        return FREG_INDEX[name]
+
+    @staticmethod
+    def _fp_word(form, rd, rs1, rs2, rs3, f3):
+        if form.opcode == ins.OP_FP:
+            return enc_r((form.funct5 << 2) | form.fmt, rs2, rs1, f3, rd, ins.OP_FP)
+        return (rs3 << 27) | (form.fmt << 25) | (rs2 << 20) | (rs1 << 15) | (f3 << 12) | (rd << 7) | form.opcode
+
+    def _fp_instruction(self, form, a):
+        kinds = [k for k in (form.dest, form.src1, form.src2, form.src3) if k]
+        rm = None
+        if len(a) == len(kinds) + 1 and a[-1].strip().lower() in ins.RM_NAMES:
+            rm = ins.RM_NAMES[a[-1].strip().lower()]
+            a = a[:-1]
+        if len(a) != len(kinds):
+            raise AssemblerError(f"{form.name} espera {len(kinds)} operandos")
+        if rm is not None and (form.f3 is not None or not form.rm):
+            raise AssemblerError(f"{form.name} no admite modo de redondeo")
+        regs = iter((self._reg if k == "x" else self._freg)(t) for k, t in zip(kinds, a))
+        rd, rs1 = next(regs), next(regs)
+        rs2 = next(regs) if form.src2 else (form.rs2 or 0)
+        rs3 = next(regs) if form.src3 else 0
+        if form.f3 is not None:
+            f3 = form.f3
+        elif form.rm:
+            f3 = ins.RM_DYNAMIC if rm is None else rm
+        else:
+            f3 = 0
+        return self._fp_word(form, rd, rs1, rs2, rs3, f3)
+
     def _try_mem(self, token, pc):
         m = MEM_RE.fullmatch(token.strip())
         if not m or m.group(2).lower() not in REG_INDEX:
@@ -488,6 +523,16 @@ class _Assembler:
                 return [enc("jalr", rd=reg(a[0]), rs1=reg(a[1]))]
             need(3)
             return [enc("jalr", rd=reg(a[0]), rs1=reg(a[1]), imm=ev(a[2]))]
+        if mn in ins.FP_LOADS or mn in ins.FP_STORES:
+            need(2)
+            offset, rs1 = self._mem(a[1], pc)
+            self._check(offset, -2048, 2047, "desplazamiento")
+            fp = self._freg(a[0])
+            if mn in ins.FP_LOADS:
+                return [enc_i(offset, rs1, ins.FP_LOADS[mn], fp, ins.OP_LOAD_FP)]
+            return [enc_s(offset, fp, rs1, ins.FP_STORES[mn], ins.OP_STORE_FP)]
+        if mn in ins.FP_FORMS:
+            return [self._fp_instruction(ins.FP_FORMS[mn], a)]
         if mn == "ecall":
             return [0x00000073]
         if mn == "ebreak":
@@ -498,6 +543,17 @@ class _Assembler:
 
     def _pseudo(self, mn, a, pc, need, ev):
         reg, enc = self._reg, self._enc
+        sign_pseudos = {"fmv": "fsgnj", "fneg": "fsgnjn", "fabs": "fsgnjx"}
+        base, _, precision = mn.partition(".")
+        if base in sign_pseudos and precision in ("s", "d"):
+            need(2)
+            form = ins.FP_FORMS[f"{sign_pseudos[base]}.{precision}"]
+            src = self._freg(a[1])
+            return [self._fp_word(form, self._freg(a[0]), src, src, 0, form.f3)]
+        if base in ("fgt", "fge") and precision in ("s", "d"):
+            need(3)
+            form = ins.FP_FORMS[f"{'flt' if base == 'fgt' else 'fle'}.{precision}"]
+            return [self._fp_word(form, reg(a[0]), self._freg(a[2]), self._freg(a[1]), 0, form.f3)]
         if mn == "nop":
             need(0)
             return [enc("addi")]
