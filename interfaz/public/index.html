@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102f31">
+  <title>ArquiLab · Simulador RISC-V</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2308776b'/%3E%3Cpath d='M8 23l8-15 8 15m-12-5h8' fill='none' stroke='white' stroke-width='2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./views.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Ir al área de trabajo</a>
+  <header class="masthead">
+    <div class="mast-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M5 29 18 6h4l13 23h-7L20 14l-8 15Z" fill="currentColor"/><path d="M18.5 23h4l4.5 8h-13z" fill="currentColor" opacity=".58"/></svg></span>ArquiLab</div>
+      <nav aria-label="Navegación principal" class="primary-nav">
+        <button type="button" data-page="sim" aria-current="page"><i data-icon="chip"></i>Simulador</button>
+        <button type="button" data-page="history"><i data-icon="history"></i>Historial</button>
+      </nav>
+      <span class="demo-label"><span></span>Modo demostración</span>
+    </div>
+  </header>
+  <main class="shell" id="workspace">
+    <div id="sim-page">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <span class="architecture"><i data-icon="chip"></i> RISC-V <span>/</span> RV32GC</span>
+          <h1 id="hero-title">Simulador de procesadores</h1>
+          <p>Compará dos arquitecturas y seguí el recorrido de cada instrucción, ciclo a ciclo.</p>
+        </div>
+        <div class="program-preview" aria-label="Vista previa del programa">
+          <div class="preview-bar"><span><i data-icon="code"></i><span id="preview-file"></span></span><span class="file-ext">ASM</span></div>
+          <div class="preview-lines" id="preview-lines"></div>
+        </div>
+      </section>
+
+      <section class="toolbar" aria-label="Controles de la simulación">
+        <div class="toolbar-fields">
+          <div class="control-group program-control">
+            <span id="program-label" class="field-label">Programa</span>
+            <button type="button" id="choose-program" aria-haspopup="dialog" aria-labelledby="program-label program-name" class="field-button"><i data-icon="file"></i><span id="program-name"></span><i data-icon="chevron"></i></button>
+          </div>
+          <label class="control-group"><span class="field-label">Ritmo por ciclo</span>
+            <select id="speed"><option value="1500">1,5 s</option><option value="1000" selected>1 s</option><option value="500">0,5 s</option><option value="250">0,25 s</option></select>
+          </label>
+          <label class="control-group"><span class="field-label">Pausar en riesgo</span>
+            <select id="breakpoint"><option value="off">Desactivado</option><option value="data">De datos</option><option value="control">De control</option><option value="any">Cualquier riesgo</option></select>
+          </label>
+        </div>
+        <div class="transport" aria-label="Ejecución">
+          <button type="button" id="reset" class="control-btn icon-only" aria-label="Reiniciar comparación" title="Reiniciar comparación"><i data-icon="reset"></i></button>
+          <button type="button" id="step" class="control-btn"><i data-icon="step"></i>Un ciclo</button>
+          <button type="button" id="play" class="control-btn solid"><i data-icon="play"></i><span>Reproducir</span></button>
+          <button type="button" id="finish" class="control-btn" title="Ejecutar hasta el final o el riesgo seleccionado"><i data-icon="finish"></i>Completar</button>
+        </div>
+      </section>
+
+      <div class="bench-head"><h2>Banco de pruebas</h2><span id="run-status" class="run-status" role="status"></span></div>
+      <div class="bench-tabs" role="tablist" aria-label="Vistas del banco de pruebas">
+        <button id="tab-compare" role="tab" data-view="compare" aria-controls="bench-body" aria-selected="true"><i data-icon="compare"></i>Comparación</button>
+        <button id="tab-inspect" role="tab" data-view="inspect" aria-controls="bench-body" aria-selected="false" tabindex="-1"><i data-icon="inspect"></i>Inspector</button>
+        <button id="tab-metrics" role="tab" data-view="metrics" aria-controls="bench-body" aria-selected="false" tabindex="-1"><i data-icon="metrics"></i>Métricas</button>
+      </div>
+      <section id="bench-body" class="bench-body" role="tabpanel" aria-labelledby="tab-compare"></section>
+    </div>
+    <section id="history-page" hidden aria-labelledby="history-title">
+      <div class="history-heading"><h1 id="history-title">Historial de comparaciones</h1><p>Las últimas diez comparaciones completadas en este navegador.</p></div>
+      <div id="history-body"></div>
+    </section>
+  </main>
+  <dialog id="program-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head"><h2 id="dialog-title">Elegir programa</h2><button type="button" id="close-dialog" class="icon-only control-btn" aria-label="Cerrar"><i data-icon="close"></i></button></div>
+    <div id="program-options"></div>
+    <div class="import-block">
+      <h3>Archivo propio</h3><p>Podés inspeccionar tu ensamblador. Los controles de ejecución usan las trazas de los ejemplos.</p>
+      <label class="control-btn file-load"><i data-icon="upload"></i>Abrir archivo local<input id="local-file" type="file" accept=".s,.asm,.txt,text/plain"></label>
+      <p id="import-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+  <noscript>Activá JavaScript para utilizar los controles del simulador.</noscript>
+</body>
+</html>
