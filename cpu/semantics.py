@@ -1,4 +1,3 @@
-from core import fpu
 from isa.instructions import FP_FORMS
 
 
@@ -19,26 +18,11 @@ def fp_operands(instr, regs, fregs):
     )
 
 
-def fp_write(instr, regs, fregs, value):
+def fp_dest(instr):
     form = FP_FORMS[instr.name]
     if form.dest == "x":
-        regs.write(instr.rd, value)
-    elif form.dprec == "s":
-        fregs.write_single(instr.rd, value)
-    else:
-        fregs.write_double(instr.rd, value)
-
-
-def execute_fp(instr, regs, fregs):
-    a, b, c = fp_operands(instr, regs, fregs)
-    fp_write(instr, regs, fregs, fpu.compute(FP_FORMS[instr.name], a, b, c, instr.rm))
-
-
-def fp_load(instr, fregs, value):
-    if FP_LOAD_INFO[instr.name] == 4:
-        fregs.write_single(instr.rd, value)
-    else:
-        fregs.write_double(instr.rd, value)
+        return "x"
+    return "fs" if form.dprec == "s" else "fd"
 
 
 def fp_store_value(instr, fregs):
