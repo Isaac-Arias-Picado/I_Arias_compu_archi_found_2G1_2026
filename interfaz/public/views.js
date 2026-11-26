@@ -104,7 +104,11 @@ function diagram(model, frame, side) {
 
 function stageList(model, frame) {
   const entries = Object.entries(frame.stages);
-  return `<div class="av-stages${model === 'single' ? ' av-single' : ''}">${entries.map(([stage, instruction]) => {
+  if (model === 'single') {
+    const instruction = entries[0]?.[1];
+    return `<div class="av-current-instruction"><span>Instrucción</span><code>${esc(instruction || 'Sin ejecutar')}</code></div>`;
+  }
+  return `<div class="av-stages">${entries.map(([stage, instruction]) => {
     const name = stageLabels[stage] || stage;
     const tag = name.toUpperCase() === stage ? 'EX' : stage;
     return `<div class="av-stage${instruction ? ' av-stage-on' : ''}">
@@ -145,10 +149,10 @@ function registerView(frame) {
   ).join('')}</dl>`;
 }
 
-function memoryView(memory) {
+function memoryView(memory, start = 0, end = memory.length) {
   const columns = 8;
   const rows = [];
-  for (let offset = 0; offset < memory.length; offset += columns) {
+  for (let offset = start; offset < end; offset += columns) {
     const bytes = Array.from({length: columns}, (_, i) => {
       const address = offset + i;
       return address < memory.length
@@ -197,7 +201,7 @@ export function renderMetrics({models, modelIds, frames}) {
 
 export function renderHistory({models, entries}) {
   if (!entries.length) {
-    return `<div class="av-panel av-empty"><span class="av-empty-icon">${icon('history')}</span><strong>Aún no hay ejecuciones completas</strong><p>Completá una comparación para guardar sus resultados aquí.</p></div>`;
+    return `<div class="av-panel av-empty"><span class="av-empty-icon">${icon('history')}</span><strong>Aún no hay ejecuciones completas</strong><p>Completá una ejecución para guardar sus resultados aquí.</p></div>`;
   }
   function modelName(id) {
     return esc(models.find(model => model.id === id)?.label || id);
@@ -206,7 +210,31 @@ export function renderHistory({models, entries}) {
     ${entries.slice(0, 10).map(entry => {
       const date = new Date(entry.at);
       return `<tbody>${entry.frames.map((f, side) => `<tr>
-        ${side === 0 ? `<th class="av-run-name" scope="rowgroup" rowspan="2">${esc(entry.title)}<small>${Number.isNaN(date.valueOf()) ? '' : dateFormat.format(date)}</small></th>` : ''}
+        ${side === 0 ? `<th class="av-run-name" scope="rowgroup" rowspan="${entry.frames.length}">${esc(entry.title)}<small>${Number.isNaN(date.valueOf()) ? '' : dateFormat.format(date)}</small></th>` : ''}
         <th scope="row">${chip(side)} ${modelName(entry.modelIds[side])}</th><td>${numberFormat.format(f.cycle)}</td><td>${numberFormat.format(f.time_ns)} ns</td><td>${numberFormat.format(f.instructions)}</td><td>${cpi(f)}</td></tr>`).join('')}</tbody>`;
     }).join('')}</table></div>`;
+}
+
+export function renderLive({frame, program, view, tab, page}) {
+  if (view === 'compare') {
+    const names = {regfile:'regs', writeback:'wb'};
+    const active = frame.active_modules.map(name => names[name] || name);
+    const display = {...frame, active_modules:active};
+    return `<article class="av-panel av-model av-side-0 av-live-model"><div class="av-model-head"><h3>Procesador uniciclo</h3></div>
+      <figure class="av-figure">${diagram('single',display,0)}</figure>
+      <div class="av-state"><span>Ciclo <b>${frame.cycle}</b></span><span>Tiempo <b>${frame.time_ns} ns</b></span><span>PC <b>0x${hex(frame.pc)}</b></span></div>
+      ${stageList('single', frame)}<div class="av-active-modules"><span>Módulos activos</span><ul>${(frame.active_modules.length ? frame.active_modules : ['Ninguno']).map(name => '<li>' + esc(name) + '</li>').join('')}</ul></div></article>`;
+  }
+  if (view === 'metrics') return renderMetrics({models:[{id:'single',label:'Uniciclo'}],modelIds:['single'],frames:[frame]});
+  const tabs = {regs:'Registros',fp:'Registros flotantes',memory:'Memoria',code:'Código fuente'};
+  const buttons = Object.entries(tabs).map(([id,label]) => `<button data-inspect-tab="${id}" aria-pressed="${tab === id}">${label}</button>`).join('');
+  let content;
+  if (tab === 'memory') {
+    const pages = Math.ceil(frame.memory.length / 128);
+    content = `<label>Página (128 bytes) <input type="number" data-memory-page min="1" max="${pages}" value="${page+1}"> de ${pages}</label>`
+      + memoryView(frame.memory,page*128,Math.min((page+1)*128,frame.memory.length));
+  } else if (tab === 'fp') {
+    content = '<dl class="av-registers">' + frame.fregs.map((bits,i)=>`<div class="av-register"><dt>f${i}</dt><dd>0x${esc(bits)}</dd></div>`).join('') + '</dl>';
+  } else content = tab === 'code' ? codeView(program) : registerView(frame);
+  return `<section class="av-panel av-inspector"><div class="av-inspector-bar"><div class="av-tabs">${buttons}</div></div>${content}</section>`;
 }

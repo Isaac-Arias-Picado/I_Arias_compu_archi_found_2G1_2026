@@ -1,8 +1,6 @@
 # Interfaz del simulador RISC-V
 
-Aplicación web local para comparar dos modelos de procesador. En esta primera etapa, los controles reproducen trazas de demostración en el navegador. La conexión al simulador Python queda para la siguiente etapa.
-
-[Ver la comparación en el ciclo 4](vista-previa.jpg)
+Aplicación local para ensamblar y ejecutar programas RISC-V en el uniciclo Python del proyecto.
 
 ## Iniciar
 
@@ -22,16 +20,12 @@ $env:PORT = "4174"
 npm start
 ```
 
-## Usar la demostración
+## Ejecutar programas
 
-Seleccionar un programa de ejemplo y dos modelos. Avanzar la comparación para observar los módulos activos, las etapas, los registros, la memoria y las métricas. El historial conserva las últimas diez comparaciones completadas en el navegador. La carga de un archivo de ensamblador permite revisar su contenido localmente, y los resultados de ejecución disponibles en esta fase corresponden a los ejemplos.
+El inicio y el selector de programas ensamblan automáticamente el ejemplo elegido. El catálogo incluye suma y memoria, lógica y desplazamientos, saltos y multiplicación/división. También se pueden cargar archivos locales. Cada clic en **Un ciclo** avanza el motor Python. **Inspector** muestra los registros y la memoria y **Historial** conserva las últimas diez ejecuciones completadas en este navegador.
 
-En **Dependencia de datos**, los dos modelos segmentados calculan la misma suma. Con **Pausar en riesgo → De datos**, al pulsar **Completar** la comparación se detiene en el ciclo 3. Un ciclo después se ve la espera de A junto al adelantamiento de B. Los otros ejemplos muestran un salto tomado y una carga seguida de un uso inmediato. Las latencias de las tres trazas son ilustrativas.
+El uniciclo está habilitado. Los modelos multiciclo y segmentados figuran como pendientes hasta que sus motores implementen la ejecución.
 
-## Desarrollo
+La ejecución requiere Python 3 compatible con el simulador. Node invoca `python` en Windows y `python3` en otros sistemas. Se puede indicar la ruta del ejecutable mediante `ARQUILAB_PYTHON` antes de iniciar Node o guardarla en `configuracion/python.txt` en la raíz del repositorio (configuración local ignorada por Git).
 
-En `public/`, `demo.js` proporciona las trazas, `app.js` controla la reproducción y `views.js` dibuja el estado de cada modelo. El servidor `server.mjs` sirve estos recursos en la dirección local. Para ejecutar las pruebas desde `interfaz/`:
-
-```sh
-npm test
-```
+Los programas de ejemplo están en public/programs.js. La interfaz obtiene los resultados del servidor local.

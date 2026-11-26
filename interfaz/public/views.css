@@ -131,6 +131,13 @@
 .av-stages { flex: 1 0 auto; min-width: 0; padding: 5px 16px; }
 .av-stage { display: grid; grid-template-columns: 40px minmax(6.3em, .75fr) minmax(0, 1.25fr); align-items: center; gap: 6px; min-height: 30px; padding: 3px 0; border-bottom: 1px solid #edf0ee; }
 .av-stage:last-child { border-bottom: 0; }
+.av-live-model .av-state { justify-content: flex-start; gap: .5rem 2rem; }
+.av-current-instruction, .av-active-modules { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1rem; padding: .75rem 1rem; font-size: .875rem; }
+.av-current-instruction > span, .av-active-modules > span { flex: 0 0 7rem; font-weight: 600; color: var(--av-muted); }
+.av-current-instruction code { min-width: 0; overflow-wrap: anywhere; font: 600 .95rem/1.5 var(--av-mono); color: var(--av-ink); }
+.av-active-modules { border-top: 1px solid var(--av-rule); background: #f7faf8; }
+.av-active-modules ul { display: flex; flex: 1 1 12rem; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.av-active-modules li { padding: .15rem .45rem; border: 1px solid #cfdfd8; border-radius: 4px; color: #35574b; background: white; font: .8rem/1.4 var(--av-mono); }
 .av-stage-tag { justify-self: start; min-width: 28px; padding: 2px 4px; text-align: center; font: 700 .71rem/1.25 var(--av-mono); color: #4b605a; background: #eef2f0; border-radius: 3px; }
 .av-stage-on .av-stage-tag { color: var(--av-accent); background: var(--av-light); }
 .av-stage-name { color: var(--av-muted); font-size: .78rem; }

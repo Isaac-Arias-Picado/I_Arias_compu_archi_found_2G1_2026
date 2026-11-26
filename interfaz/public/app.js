@@ -1,10 +1,11 @@
-import { MODELS, PROGRAMS, getTrace } from './demo.js';
-import { renderComparison, renderInspector, renderMetrics, renderHistory } from './views.js';
+import { PROGRAMS } from './programs.js';
+import { openPair } from './pair.js';
+import { renderHistory, renderLive } from './views.js';
 
 const byId = id => document.getElementById(id);
 const bench = byId('bench-body');
 const dialog = byId('program-dialog');
-const historyKey = 'arquilab:comparaciones:v1';
+const historyKey = 'arquilab:ejecuciones:v1';
 const icons = {
   chip: '<rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',
   history: '<path d="M3 11a9 9 0 1 1 2.5 7.2M3 5v6h6m3-5v6l4 2"/>',
@@ -30,33 +31,62 @@ for (const holder of document.querySelectorAll('[data-icon]')) {
   holder.outerHTML = icon(holder.dataset.icon);
 }
 
-const modelIds = ['stall', 'forward'];
+const models = [{id:'single', label:'Uniciclo'}];
 let program = PROGRAMS[0];
-let traces = [];
-let cycle = 0;
 let timer = null;
 let state = 'ready';
 let view = 'compare';
 let inspectorTab = 'regs';
-let inspectorSide = 0;
 let history = readHistory();
 let historyPersisted = true;
+let frame = null;
+let session = null;
+let busy = false;
+let engineError = '';
+let memoryPage = 0;
+
+async function motor(action) {
+  if (busy) return;
+  busy = true;
+  engineError = '';
+  updateControls();
+  try {
+    const response = await fetch('/api/uniciclo', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action,session,source:action === 'assemble' ? program.source : undefined})});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'No se pudo ejecutar el programa.');
+    session = result.session;
+    frame = result.frame;
+    frame.memory = Uint8Array.from(atob(frame.memory), char => char.charCodeAt(0));
+    if (frame.halted) {
+      stopTimer();
+      if (!frame.fault) saveRun([frame]);
+    }
+    state = frame.halted ? 'done' : timer !== null ? 'running' : 'paused';
+    if (action === 'assemble' || action === 'reset') { state = 'ready'; showView('compare'); }
+  } catch (error) {
+    stopTimer();
+    frame = null;
+    state = 'local';
+    engineError = error.message;
+    showView('inspect');
+  } finally {
+    busy = false;
+    render();
+  }
+}
 
 function readHistory() {
   try {
     const entries = JSON.parse(localStorage.getItem(historyKey) || '[]');
     if (!Array.isArray(entries)) return [];
     return entries.filter(entry => entry && typeof entry.title === 'string'
-      && Array.isArray(entry.modelIds) && entry.modelIds.length === 2
-      && Array.isArray(entry.frames) && entry.frames.length === 2
+      && Array.isArray(entry.modelIds) && entry.modelIds.length === 1
+      && Array.isArray(entry.frames) && entry.frames.length === 1
       && entry.frames.every(f => f && [f.cycle, f.time_ns, f.instructions].every(Number.isFinite))).slice(0, 10);
   } catch {
     return [];
   }
-}
-
-function currentFrames() {
-  return traces.map(trace => trace[Math.min(cycle, trace.length - 1)]);
 }
 
 function stopTimer() {
@@ -71,19 +101,11 @@ function pause() {
   updateControls();
 }
 
-function resetRun() {
-  stopTimer();
-  traces = program.local ? [] : modelIds.map(id => getTrace(program.id, id));
-  state = program.local ? 'local' : 'ready';
-  cycle = 0;
-  render();
-}
-
 function saveRun(frames) {
   const entry = {
     at: new Date().toISOString(),
     title: program.title,
-    modelIds: [...modelIds],
+    modelIds: ['single'],
     frames: frames.map(({cycle, time_ns, instructions}) => ({cycle, time_ns, instructions})),
   };
   history = [entry, ...history].slice(0, 10);
@@ -95,46 +117,28 @@ function saveRun(frames) {
   }
 }
 
-// Cada modelo se queda en su último estado cuando termina antes que el otro.
-function advance() {
-  if (program.local || state === 'done') return false;
-  cycle++;
-  const frames = currentFrames();
-  if (frames.every(frame => frame.halted)) {
-    stopTimer();
-    state = 'done';
-    saveRun(frames);
-    return false;
-  }
-  const breakpoint = byId('breakpoint').value;
-  const hit = frames.some(frame => frame.cycle === cycle && frame.hazards.some(event => breakpoint === 'any' || event.kind === breakpoint));
-  if (hit) {
-    stopTimer();
-    state = 'hazard';
-    return false;
-  }
-  state = timer === null ? 'paused' : 'running';
-  return true;
-}
-
 function startPlayback() {
   stopTimer();
   timer = window.setInterval(() => {
-    advance();
-    render();
+    void motor('step');
   }, Number(byId('speed').value));
   state = 'running';
   updateControls();
 }
 
 function updateControls() {
-  const unavailable = program.local || state === 'done';
+  const unavailable = busy || !frame || state === 'done';
   for (const id of ['step', 'play', 'finish']) byId(id).disabled = Boolean(unavailable);
-  for (const id of ['speed', 'breakpoint', 'reset']) byId(id).disabled = Boolean(program.local);
+  byId('speed').disabled = !frame;
+  byId('reset').disabled = busy || !frame;
+  byId('assemble').hidden = false;
+  byId('asm-editor').readOnly = busy;
+  byId('assemble').disabled = busy || !program.source.trim();
+  byId('choose-program').disabled = busy;
   const playing = timer !== null;
   byId('play').innerHTML = icon(playing ? 'pause' : 'play') + '<span>' + (playing ? 'Pausar' : 'Reproducir') + '</span>';
   const names = {ready:'Listo para iniciar', paused:'En pausa', running:'En reproducción', hazard:'Pausa por riesgo', done:'Comparación finalizada', local:'Vista previa del archivo'};
-  const label = state === 'done' && !historyPersisted ? 'Finalizada · historial solo en esta sesión' : names[state];
+  const label = engineError || frame?.fault || (busy ? 'Procesando…' : frame?.halted ? 'Finalizado · salida ' + frame.exit_code + (historyPersisted ? '' : ' · historial en esta sesión') : frame ? names[state] : 'Listo para ensamblar');
   const status = byId('run-status');
   status.dataset.state = state;
   if (status.textContent !== label) status.textContent = label;
@@ -147,27 +151,15 @@ function showLocalSource() {
   const note = document.createElement('p');
   const source = document.createElement('pre');
   title.textContent = program.file;
-  note.textContent = 'Vista previa local. Para comparar procesadores, elegí un programa de demostración.';
+  note.textContent = 'Pulsá Ensamblar para cargar este programa en el uniciclo de Python.';
   source.textContent = program.source;
   box.append(title, note, source);
   bench.replaceChildren(box);
 }
 
 function renderBench() {
-  if (program.local) {
-    showLocalSource();
-    return;
-  }
-  // Al refrescar por ciclo, mantener el foco en el control equivalente.
-  const focused = bench.contains(document.activeElement) ? document.activeElement : null;
-  const target = focused?.matches('[data-model-slot]') ? '[data-model-slot="' + focused.dataset.modelSlot + '"]'
-    : focused?.matches('[data-inspect-side]') ? '[data-inspect-side="' + focused.dataset.inspectSide + '"]'
-    : focused?.matches('[data-inspect-tab]') ? '[data-inspect-tab="' + focused.dataset.inspectTab + '"]' : null;
-  const context = {models: MODELS, modelIds, frames: currentFrames(), program, tab: inspectorTab, side: inspectorSide};
-  if (view === 'compare') bench.innerHTML = renderComparison(context);
-  if (view === 'inspect') bench.innerHTML = renderInspector(context);
-  if (view === 'metrics') bench.innerHTML = renderMetrics(context);
-  if (target) bench.querySelector(target)?.focus({preventScroll:true});
+  if (frame) bench.innerHTML = renderLive({frame, program, view, tab:inspectorTab, page:memoryPage});
+  else showLocalSource();
 }
 
 function render() {
@@ -181,7 +173,7 @@ function showView(next) {
     const selected = tab.dataset.view === view;
     tab.setAttribute('aria-selected', String(selected));
     tab.tabIndex = selected ? 0 : -1;
-    tab.disabled = Boolean(program.local && !selected);
+    tab.disabled = Boolean(!frame && !selected);
   }
   bench.setAttribute('aria-labelledby', 'tab-' + view);
   renderBench();
@@ -190,42 +182,51 @@ function showView(next) {
 function showPreview() {
   byId('program-name').textContent = program.title;
   byId('preview-file').textContent = program.file;
-  const lines = program.source.split(/\r?\n/, 3).map((line, i) => {
-    const row = document.createElement('div');
-    row.className = 'asm-line';
-    const number = document.createElement('span');
-    number.className = 'line-index';
-    number.textContent = String(i + 1).padStart(2, '0');
-    const code = document.createElement('code');
-    const trimmed = line.trim();
-    const mnemonic = trimmed.match(/^\S+/)?.[0] || '';
-    const token = document.createElement('b');
-    token.textContent = mnemonic;
-    code.append(token, document.createTextNode(trimmed.slice(mnemonic.length)));
-    row.append(number, code);
-    return row;
-  });
-  byId('preview-lines').replaceChildren(...lines);
+  byId('asm-editor').value = program.source;
 }
 
+byId('asm-editor').addEventListener('focus', pause);
+byId('asm-editor').addEventListener('input', event => {
+  stopTimer();
+  if (!program.edited) {
+    program = {...program, edited:true, title:program.title + ' (editado)'};
+    byId('program-name').textContent = program.title;
+  } else {
+    program = {...program};
+  }
+  program.source = event.target.value;
+  frame = null;
+  engineError = '';
+  state = 'local';
+  showView('inspect');
+  updateControls();
+});
+
 function selectProgram(next) {
+  frame = null;
+  engineError = '';
+  memoryPage = 0;
   program = next;
   inspectorTab = 'regs';
-  view = program.local ? 'inspect' : 'compare';
+  stopTimer();
+  view = 'inspect';
   showPreview();
-  resetRun();
   showView(view);
+  void motor('assemble');
 }
 
 function changePage(page) {
   pause();
   byId('sim-page').hidden = page !== 'sim';
   byId('history-page').hidden = page !== 'history';
+  byId('pair-page').hidden = page !== 'pair';
+  if (page === 'pair') openPair(program);
+  document.querySelector('.demo-label').hidden = page === 'pair';
   for (const button of document.querySelectorAll('[data-page]')) {
     if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
-  if (page === 'history') byId('history-body').innerHTML = renderHistory({models:MODELS, entries:history});
+  if (page === 'history') byId('history-body').innerHTML = renderHistory({models, entries:history});
 }
 
 for (const button of document.querySelectorAll('[data-page]')) {
@@ -243,31 +244,28 @@ for (const tab of document.querySelectorAll('[data-view]')) {
     showView(tabs[next].dataset.view);
   });
 }
-bench.addEventListener('pointerdown', event => {
-  if (event.target.closest('[data-model-slot]')) pause();
-});
 bench.addEventListener('change', event => {
-  const select = event.target.closest('[data-model-slot]');
-  if (!select) return;
-  modelIds[Number(select.dataset.modelSlot)] = select.value;
-  resetRun();
+  if (event.target.matches('[data-memory-page]')) {
+    memoryPage = Math.min(Math.ceil(frame.memory.length/128)-1, Math.max(0,(parseInt(event.target.value,10)||1)-1));
+    renderBench();
+    return;
+  }
 });
 bench.addEventListener('click', event => {
-  const button = event.target.closest('[data-inspect-tab], [data-inspect-side]');
+  const button = event.target.closest('[data-inspect-tab]');
   if (!button) return;
-  if (button.hasAttribute('data-inspect-tab')) inspectorTab = button.dataset.inspectTab;
-  else inspectorSide = Number(button.dataset.inspectSide);
+  inspectorTab = button.dataset.inspectTab;
   renderBench();
 });
 
-byId('reset').addEventListener('click', resetRun);
-byId('step').addEventListener('click', () => { pause(); advance(); render(); });
+byId('assemble').addEventListener('click', () => { pause(); void motor('assemble'); });
+byId('reset').addEventListener('click', () => { pause(); void motor('reset'); });
+byId('step').addEventListener('click', () => { pause(); void motor('step'); });
 byId('play').addEventListener('click', () => timer === null ? startPlayback() : pause());
 byId('speed').addEventListener('change', () => { if (timer !== null) startPlayback(); });
 byId('finish').addEventListener('click', () => {
   pause();
-  while (advance()) { /* Recorrer la traza hasta un riesgo seleccionado o el final. */ }
-  render();
+  void motor('run');
 });
 
 for (const item of PROGRAMS) {
@@ -291,6 +289,17 @@ byId('choose-program').addEventListener('click', () => {
   }
   dialog.showModal();
 });
+byId('real-example').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/pipeline_raw.s');
+    if (!response.ok) throw new Error('No se pudo abrir el ejemplo.');
+    selectProgram({title:'pipeline_raw.s', file:'pipeline_raw.s', source:await response.text()});
+    dialog.close();
+  } catch (error) {
+    byId('import-error').textContent = error.message;
+    byId('import-error').hidden = false;
+  }
+});
 byId('close-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', event => {
   if (event.target !== dialog) return;
@@ -304,7 +313,7 @@ byId('local-file').addEventListener('change', async event => {
     if (file.size > 1024 * 1024) throw new Error('Elegí un archivo de texto de hasta 1 MiB.');
     const source = await file.text();
     if (!source.trim() || source.includes('\0')) throw new Error('Elegí un archivo de ensamblador con texto legible.');
-    selectProgram({local:true, title:file.name, file:file.name, source});
+    selectProgram({title:file.name, file:file.name, source});
     dialog.close();
   } catch (error) {
     byId('import-error').textContent = error.message || 'No se pudo leer el archivo.';
@@ -314,5 +323,4 @@ byId('local-file').addEventListener('change', async event => {
   }
 });
 
-showPreview();
-resetRun();
+selectProgram(PROGRAMS[0]);

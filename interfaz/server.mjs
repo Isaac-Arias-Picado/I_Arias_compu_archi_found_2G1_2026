@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { serveMotor } from './motor.mjs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,17 @@ async function findAsset(pathname) {
 const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Cache-Control', 'no-store');
+  if (request.url === '/api/uniciclo') {
+    try { await serveMotor(request, response); } catch { response.destroy(); }
+    return;
+  }
+  if (request.url === '/pipeline_raw.s' && request.method === 'GET') {
+    try {
+      const source = await readFile(new URL('../tests/programs/pipeline_raw.s', import.meta.url));
+      response.writeHead(200, {'Content-Type':'text/plain; charset=utf-8'}).end(source);
+    } catch { response.writeHead(404).end(); }
+    return;
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD' }).end();
     return;
