@@ -122,7 +122,7 @@ registros e inmediato, y soporta RV32IM. El ensamblador recibe la salida de GodB
 etiquetas, secciones de datos y pseudoinstrucciones) y la convierte en el programa que se carga
 en memoria. También hay un desensamblador, que se usa para mostrar el texto de cada instrucción.
 Al final del día se agregó la alineación natural de los datos, y el ensamblador pasó a tolerar la
-marca BOM al inicio de un archivo. Estos dos cambios quedaron en la rama \texttt{fix/alineacion-datos}.
+marca BOM al inicio de un archivo.
 
 \paragraph{Procesador base y uniciclo.}
 Se creó una clase base de procesador que define lo común a todos los modelos (reiniciar, avanzar
@@ -304,5 +304,35 @@ El método que informa a la interfaz qué hay en cada etapa devuelve el texto de
 las etapas de fetch, decodificación, ejecución, memoria y escritura, o vacío si hay una burbuja.
 Para fetch y decodificación se decodifica la palabra solo para poder mostrarla, mientras que las
 otras tres ya tienen la instrucción guardada.
+
+\entrada{25 de noviembre de 2026}{Isac Marín Sirias}
+
+\paragraph{Tareas realizadas.}
+Se trajo a la rama de la interfaz el trabajo del procesador segmentado, que incluye las etapas
+separadas del uniciclo, para que la interfaz use el mismo código del simulador.
+
+\entrada{26 de noviembre de 2026}{Isac Marín Sirias}
+
+\paragraph{Tareas realizadas.}
+Se conectó la interfaz web con el uniciclo de Python. Con esto la interfaz ya no depende de
+trazas de demostración, y cada ciclo que se avanza lo calcula el simulador real.
+
+\paragraph{Adaptador en Python.}
+Un programa en Python recibe las peticiones de la interfaz y las traduce a llamadas al
+simulador. Mantiene una sesión por pestaña del navegador y atiende cuatro operaciones, que son
+ensamblar un programa, avanzar un ciclo, ejecutarlo completo y reiniciarlo. Cada respuesta
+entrega el estado del procesador (registros, memoria, etapas y métricas) en formato JSON. Las
+sesiones sin uso durante una hora se descartan, se permiten 64 como máximo al mismo tiempo, y
+un programa que supera el límite de ciclos se detiene con una falla.
+
+\paragraph{Servidor.}
+El servidor de Node.js inicia el proceso de Python y le pasa las peticiones. Antes de aceptarlas
+revisa que sean de tipo POST, que vengan en JSON, que se originen en la misma página y que no
+pasen de 2 MB.
+
+\paragraph{Programas de ejemplo.}
+El catálogo incluye cuatro programas (suma y memoria, operaciones bit a bit, salto condicional y
+multiplicación con división), y se agregó uno de prueba en ensamblador para la interfaz. Por
+ahora solo el uniciclo está habilitado.
 
 \end{document}
