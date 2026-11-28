@@ -1,0 +1,14 @@
+{
+  "name": "interfaz-simulador-riscv",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interfaz local para comparar modelos de procesador RISC-V",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  }
+}
