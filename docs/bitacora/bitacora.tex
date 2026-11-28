@@ -335,4 +335,96 @@ El catálogo incluye cuatro programas (suma y memoria, operaciones bit a bit, sa
 multiplicación con división), y se agregó uno de prueba en ensamblador para la interfaz. Por
 ahora solo el uniciclo está habilitado.
 
+\entrada{27 de noviembre de 2026}{Byron Josué Bolaños Porras}
+
+\paragraph{Tareas realizadas.}
+Se implementó el procesador multiciclo junto con sus pruebas automáticas.
+
+\paragraph{Procesador multiciclo.}
+Ejecuta una instrucción a la vez y dedica un ciclo a cada etapa por la que pasa. Usa las mismas
+funciones de etapa del uniciclo y del segmentado, así que los tres procesadores comparten el
+cálculo y solo cambia cómo se reparte en el tiempo. Entre una etapa y la siguiente se guardan la
+palabra de la instrucción, la instrucción decodificada, los operandos y el resultado, que cumplen
+el papel de los registros intermedios del multiciclo. Las etapas que recorre una instrucción
+dependen de su tipo, porque solo pasa por MEM si accede a memoria y solo por WB si escribe un
+registro.
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}Xlc@{}}
+    \toprule
+    Tipo de instrucción & Etapas & Ciclos \\
+    \midrule
+    Carga (\texttt{lw}, etc.) & IF, ID, EX, MEM, WB & 5 \\
+    Almacenamiento (\texttt{sw}, etc.) & IF, ID, EX, MEM & 4 \\
+    Con registro destino y sin memoria (tipo R, inmediatos, \texttt{jal}, \texttt{jalr}) & IF, ID, EX, WB & 4 \\
+    Sin destino ni memoria (saltos condicionales) & IF, ID, EX & 3 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Etapas y ciclos por tipo de instrucción en el multiciclo}
+\end{table}
+
+Con esto, los ciclos totales de un programa salen de contar cuántas instrucciones hay de cada tipo.
+
+\begin{equation*}
+  ciclos = 5\,n_L + 4\,n_S + 4\,n_R + 3\,n_B
+\end{equation*}
+
+Aquí $n_L$ son las cargas, $n_S$ los almacenamientos, $n_R$ las instrucciones con destino y sin
+memoria, y $n_B$ las que no tienen destino ni memoria.
+
+\paragraph{Módulos activos.}
+En cada ciclo solo se marcan como activos los módulos de la etapa en curso. IF usa el contador de
+programa, la memoria de instrucciones y el registro de instrucción. ID usa el control, los bancos
+de registros y el generador de inmediatos. EX usa la ALU, la unidad de punto flotante, la unidad
+de saltos y el registro de salida de la ALU. MEM usa la memoria de datos y el registro de datos de
+memoria, y WB usa la escritura de resultado y los bancos de registros.
+
+\paragraph{Verificación.}
+Se agregaron cuatro pruebas. Una revisa las etapas por las que pasa cada tipo de instrucción, otra
+que un registro solo se escribe en WB, otra que un acceso inválido a memoria detiene el procesador
+con una falla, y otra que el multiciclo deja el mismo estado final que el uniciclo en todos los
+programas de prueba (registros, memoria, código de salida y número de instrucciones), usando más
+ciclos. Con ellas, el conjunto completo llegó a 72 pruebas que pasan.
+
+\entrada{28 de noviembre de 2026}{Byron Josué Bolaños Porras y Jose Andrés Chavarría Gamboa}
+
+\paragraph{Tareas realizadas (Byron).}
+Se conectó el multiciclo con la interfaz, se asignaron los tiempos de ciclo del uniciclo y el
+multiciclo, y el trabajo se integró a \texttt{development} mediante el pull request \#3.
+
+\paragraph{Conexión con la interfaz.}
+Se fusionó en la rama del multiciclo el trabajo de la interfaz. El adaptador en Python ahora
+recibe el modelo que se quiere usar al ensamblar el programa y crea un uniciclo o un multiciclo
+según corresponda. En la pantalla, cada uno de los dos lados puede elegir su modelo, con lo que se
+pueden comparar el uniciclo y el multiciclo corriendo el simulador real. Los modelos segmentados
+siguen sin estar habilitados.
+
+\paragraph{Tiempos de ciclo.}
+Se asignó un tiempo de ciclo de 0.75 ns al uniciclo y de 0.375 ns al multiciclo. El simulador suma
+ese tiempo en cada ciclo, así que el tiempo total de una ejecución es
+
+\begin{equation*}
+  T = ciclos \cdot t_{ciclo}
+\end{equation*}
+
+\paragraph{Tareas realizadas (Jose).}
+Se escribió el método que avanza un ciclo del procesador segmentado, con las cinco etapas
+trabajando a la vez sobre instrucciones distintas.
+
+\paragraph{Avance de un ciclo.}
+En cada ciclo primero se calcula la salida de cada etapa, de WB hacia IF, usando lo que había en
+los registros de segmentación al inicio del ciclo. Lo calculado se guarda aparte y solo al final
+se actualizan los cuatro registros juntos, que equivale al flanco de reloj. WB va primero para que
+ID lea los registros ya escritos. Cada etapa revisa antes si su registro de entrada está vacío, ya
+que eso es una burbuja y no hay nada que procesar. Las funciones de etapa son las mismas del
+uniciclo. Lo único que cambia es que cada una recibe sus datos del registro anterior, y que la
+instrucción y su PC viajan de un registro al siguiente junto con el dato nuevo que calculó la
+etapa. En esta versión el PC avanza de cuatro en cuatro sin corregirse por los saltos.
+
+\paragraph{Verificación.}
+Con un programa corto de instrucciones independientes se comprobó que el pipeline se llena una
+etapa por ciclo y que desde el ciclo 5 hay una instrucción en cada etapa, y que los registros
+terminan con los valores esperados. Las 59 pruebas que ya existían siguen pasando.
+
 \end{document}
