@@ -1,6 +1,6 @@
 # Interfaz del simulador RISC-V
 
-Aplicación local para ensamblar y ejecutar programas RISC-V en el uniciclo Python del proyecto.
+Aplicación local para ensamblar y ejecutar programas RISC-V en el uniciclo y el multiciclo Python del proyecto.
 
 ## Iniciar
 
@@ -24,7 +24,7 @@ npm start
 
 El inicio y el selector de programas ensamblan automáticamente el ejemplo elegido. El catálogo incluye suma y memoria, lógica y desplazamientos, saltos y multiplicación/división. También se pueden cargar archivos locales. Cada clic en **Un ciclo** avanza el motor Python. **Inspector** muestra los registros y la memoria y **Historial** conserva las últimas diez ejecuciones completadas en este navegador.
 
-El uniciclo está habilitado. Los modelos multiciclo y segmentados figuran como pendientes hasta que sus motores implementen la ejecución.
+El uniciclo y el multiciclo están habilitados. Los modelos segmentados figuran como pendientes hasta que sus motores implementen la ejecución.
 
 La ejecución requiere Python 3 compatible con el simulador. Node invoca `python` en Windows y `python3` en otros sistemas. Se puede indicar la ruta del ejecutable mediante `ARQUILAB_PYTHON` antes de iniciar Node o guardarla en `configuracion/python.txt` en la raíz del repositorio (configuración local ignorada por Git).
 

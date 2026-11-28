@@ -3,7 +3,8 @@ import { MODELS, PROGRAMS as DEMOS, getTrace } from './demo.js';
 import { renderComparison, renderMetrics } from './views.js';
 
 const el = id => document.getElementById('pair-' + id);
-const models = [{id:'single', label:'Uniciclo'}];
+const models = [{id:'single', label:'Uniciclo'}, {id:'multi', label:'Multiciclo'}];
+const liveIds = ['single','single'];
 const sides = [0, 1];
 const sessions = [null, null];
 let programs = [...PROGRAMS];
@@ -36,7 +37,7 @@ function updateOptions() {
 }
 
 function draw() {
-  const ids = isLive() ? ['single','single'] : demoIds;
+  const ids = isLive() ? liveIds : demoIds;
   const context = {models:isLive() ? models : MODELS,modelIds:ids,frames};
   if (frames.length === 2) {
     el('body').innerHTML = renderComparison(context);
@@ -62,7 +63,7 @@ function draw() {
 async function liveFrame(i,action) {
   if (action !== 'assemble' && frames[i]?.halted) return frames[i];
   const response = await fetch('/api/uniciclo',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action, session:sessions[i], source:action === 'assemble' ? choices[i].source : undefined})});
+    body:JSON.stringify({action, session:sessions[i], model:liveIds[i], source:action === 'assemble' ? choices[i].source : undefined})});
   const data = await response.json();
   if (!response.ok) throw Error('Procesador ' + 'AB'[i] + ': ' + (data.error || 'Error del motor'));
   sessions[i] = data.session;
@@ -87,7 +88,7 @@ async function execute(action) {
       cycle = action === 'assemble' ? 0 : action === 'run' ? last : Math.min(cycle + 1,last);
       frames = traces.map(t => t[Math.min(cycle,t.length - 1)]);
     }
-    el('status').textContent = isLive() ? 'Dos instancias independientes del uniciclo Python.' : 'Demostración con trazas precalculadas del mismo programa.';
+    el('status').textContent = isLive() ? 'Dos instancias independientes del simulador en Python.' : 'Demostración con trazas precalculadas del mismo programa.';
   } catch (err) {
     frames = [];
     el('status').textContent = err.message + ' · Usá Reiniciar para volver a ensamblar.';
@@ -95,8 +96,8 @@ async function execute(action) {
 }
 
 el('body').addEventListener('change', e => {
-  if (isLive() || !e.target.hasAttribute('data-model-slot')) return;
-  demoIds[Number(e.target.dataset.modelSlot)] = e.target.value;
+  if (!e.target.hasAttribute('data-model-slot')) return;
+  (isLive() ? liveIds : demoIds)[Number(e.target.dataset.modelSlot)] = e.target.value;
   void execute('assemble');
 });
 el('mode').onchange = () => { frames = []; updateOptions(); void execute('assemble'); };

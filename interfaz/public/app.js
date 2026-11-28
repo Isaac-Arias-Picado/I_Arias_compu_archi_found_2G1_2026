@@ -31,7 +31,7 @@ for (const holder of document.querySelectorAll('[data-icon]')) {
   holder.outerHTML = icon(holder.dataset.icon);
 }
 
-const models = [{id:'single', label:'Uniciclo'}];
+const models = [{id:'single', label:'Uniciclo'}, {id:'multi', label:'Multiciclo'}];
 let program = PROGRAMS[0];
 let timer = null;
 let state = 'ready';
@@ -52,7 +52,7 @@ async function motor(action) {
   updateControls();
   try {
     const response = await fetch('/api/uniciclo', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action,session,source:action === 'assemble' ? program.source : undefined})});
+      body:JSON.stringify({action,session,model:byId('model').value,source:action === 'assemble' ? program.source : undefined})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'No se pudo ejecutar el programa.');
     session = result.session;
@@ -105,7 +105,7 @@ function saveRun(frames) {
   const entry = {
     at: new Date().toISOString(),
     title: program.title,
-    modelIds: ['single'],
+    modelIds: [byId('model').value],
     frames: frames.map(({cycle, time_ns, instructions}) => ({cycle, time_ns, instructions})),
   };
   history = [entry, ...history].slice(0, 10);
@@ -135,6 +135,7 @@ function updateControls() {
   byId('asm-editor').readOnly = busy;
   byId('assemble').disabled = busy || !program.source.trim();
   byId('choose-program').disabled = busy;
+  byId('model').disabled = busy;
   const playing = timer !== null;
   byId('play').innerHTML = icon(playing ? 'pause' : 'play') + '<span>' + (playing ? 'Pausar' : 'Reproducir') + '</span>';
   const names = {ready:'Listo para iniciar', paused:'En pausa', running:'En reproducción', hazard:'Pausa por riesgo', done:'Comparación finalizada', local:'Vista previa del archivo'};
@@ -151,14 +152,14 @@ function showLocalSource() {
   const note = document.createElement('p');
   const source = document.createElement('pre');
   title.textContent = program.file;
-  note.textContent = 'Pulsá Ensamblar para cargar este programa en el uniciclo de Python.';
+  note.textContent = 'Pulsá Ensamblar para cargar este programa en el simulador de Python.';
   source.textContent = program.source;
   box.append(title, note, source);
   bench.replaceChildren(box);
 }
 
 function renderBench() {
-  if (frame) bench.innerHTML = renderLive({frame, program, view, tab:inspectorTab, page:memoryPage});
+  if (frame) bench.innerHTML = renderLive({frame, program, view, tab:inspectorTab, page:memoryPage, model:byId('model').value});
   else showLocalSource();
 }
 
@@ -259,6 +260,7 @@ bench.addEventListener('click', event => {
 });
 
 byId('assemble').addEventListener('click', () => { pause(); void motor('assemble'); });
+byId('model').addEventListener('change', () => { pause(); void motor('assemble'); });
 byId('reset').addEventListener('click', () => { pause(); void motor('reset'); });
 byId('step').addEventListener('click', () => { pause(); void motor('step'); });
 byId('play').addEventListener('click', () => timer === null ? startPlayback() : pause());

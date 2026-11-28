@@ -8,6 +8,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cpu.base import DEFAULT_MAX_CYCLES
+from cpu.multiciclo import Multiciclo
 from cpu.uniciclo import Uniciclo
 from isa.assembler import assemble
 
@@ -25,7 +26,7 @@ def handle(request):
         program = assemble(request["source"])
         if not program.text:
             raise ValueError("El programa no contiene instrucciones.")
-        cpu = Uniciclo(program)
+        cpu = (Multiciclo if request.get("model") == "multi" else Uniciclo)(program)
         if key not in sessions:
             if len(sessions) >= 64:
                 raise ValueError("Demasiadas sesiones activas.")

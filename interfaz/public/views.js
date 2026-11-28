@@ -215,17 +215,17 @@ export function renderHistory({models, entries}) {
     }).join('')}</table></div>`;
 }
 
-export function renderLive({frame, program, view, tab, page}) {
+export function renderLive({frame, program, view, tab, page, model}) {
   if (view === 'compare') {
     const names = {regfile:'regs', writeback:'wb'};
     const active = frame.active_modules.map(name => names[name] || name);
     const display = {...frame, active_modules:active};
-    return `<article class="av-panel av-model av-side-0 av-live-model"><div class="av-model-head"><h3>Procesador uniciclo</h3></div>
-      <figure class="av-figure">${diagram('single',display,0)}</figure>
+    return `<article class="av-panel av-model av-side-0 av-live-model"><div class="av-model-head"><h3>Procesador ${modelsInSpanish[model].toLowerCase()}</h3></div>
+      <figure class="av-figure">${diagram(model,display,0)}</figure>
       <div class="av-state"><span>Ciclo <b>${frame.cycle}</b></span><span>Tiempo <b>${frame.time_ns} ns</b></span><span>PC <b>0x${hex(frame.pc)}</b></span></div>
-      ${stageList('single', frame)}<div class="av-active-modules"><span>Módulos activos</span><ul>${(frame.active_modules.length ? frame.active_modules : ['Ninguno']).map(name => '<li>' + esc(name) + '</li>').join('')}</ul></div></article>`;
+      ${stageList(model, frame)}<div class="av-active-modules"><span>Módulos activos</span><ul>${(frame.active_modules.length ? frame.active_modules : ['Ninguno']).map(name => '<li>' + esc(name) + '</li>').join('')}</ul></div></article>`;
   }
-  if (view === 'metrics') return renderMetrics({models:[{id:'single',label:'Uniciclo'}],modelIds:['single'],frames:[frame]});
+  if (view === 'metrics') return renderMetrics({models:[{id:model,label:modelsInSpanish[model]}],modelIds:[model],frames:[frame]});
   const tabs = {regs:'Registros',fp:'Registros flotantes',memory:'Memoria',code:'Código fuente'};
   const buttons = Object.entries(tabs).map(([id,label]) => `<button data-inspect-tab="${id}" aria-pressed="${tab === id}">${label}</button>`).join('');
   let content;
