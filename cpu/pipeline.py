@@ -1,54 +1,103 @@
 from dataclasses import dataclass          # para los registros de segmentacion
 
-from core.memory import DEFAULT_SIZE       # tamano de memoria por defecto, para el __init__
-from cpu import stages as stage            # Operands y Result (y despues las etapas)
-from cpu.base import Processor             # la clase de la que hereda
+from core.memory import MemoryAccessError, DEFAULT_SIZE
+from cpu import stages as stage            # Operands, Result y las funciones de cada etapa
+from cpu.base import ExecutionError, Processor
+from isa.decoder import DecodeError, decode
 from isa.disasm import format_instruction  # para escribir la instruccion en stages()
-from isa.decoder import decode
 
-#Registros no arquitectonicos para guardar los datos entre etapas
+
+# Registros no arquitectonicos para guardar los datos entre etapas
 
 @dataclass(frozen=True)
 class IFID:
-    word: int            
-    pc: int               
+    word: int
+    pc: int
 
 
 @dataclass(frozen=True)
 class IDEX:
-    instr: object          
-    ops: stage.Operands    
+    instr: object
+    ops: stage.Operands
     pc: int
 
 
 @dataclass(frozen=True)
 class EXMEM:
     instr: object
-    result: stage.Result  
+    result: stage.Result
+
 
 @dataclass(frozen=True)
 class MEMWB:
     instr: object
-    result: stage.Result  
-    
+    result: stage.Result
+
+
 class Pipeline(Processor):
-    def __init__ (self, program, forwarding=False, memory_size=DEFAULT_SIZE):
+    name = "pipeline"
+
+    def __init__(self, program, forwarding=False, memory_size=DEFAULT_SIZE):
         self.forwarding = forwarding
         super().__init__(program, memory_size)
         self.name = "segmentado con adelantamiento" if forwarding else "segmentado con stalls"
+
     def reset(self):
         super().reset()
         self.ifid = None
         self.idex = None
         self.exmem = None
         self.memwb = None
+
     def stages(self):
-        return {"FETCH":  format_instruction(decode(stage.fetch(self.memory, self.pc))) if self.pc < self.halt_address else None,
-        "DECODE":  format_instruction(decode(self.ifid.word)) if self.ifid else None,
-        "EXECUTE":  format_instruction(self.idex.instr) if self.idex else None,
-        "MEMORY": format_instruction(self.exmem.instr) if self.exmem else None,
-        "WRITE_BACK":  format_instruction(self.memwb.instr) if self.memwb else None,}
-        
-    
+        return {
+            "IF": format_instruction(decode(stage.fetch(self.memory, self.pc))) if self.pc < self.halt_address else None,
+            "ID": format_instruction(decode(self.ifid.word)) if self.ifid else None,
+            "EX": format_instruction(self.idex.instr) if self.idex else None,
+            "MEM": format_instruction(self.exmem.instr) if self.exmem else None,
+            "WB": format_instruction(self.memwb.instr) if self.memwb else None,
+        }
+
     def step(self):
-        raise NotImplementedError
+        if self.halted:
+            return
+        # salidas de este ciclo: lo que tendra cada registro el ciclo siguiente
+        new_ifid = None
+        new_idex = None
+        new_exmem = None
+        new_memwb = None
+        try:
+            # WB: primero, para que ID lea los registros ya escritos
+            if self.memwb:
+                stage.write_back(self.memwb.instr, self.memwb.result, self.regs, self.fregs)
+            # MEM
+            if self.exmem:
+                result_mem = stage.access_memory(self.exmem.instr, self.exmem.result, self.memory)
+                new_memwb = MEMWB(self.exmem.instr, result_mem)
+            # EX
+            if self.idex:
+                result_ex = stage.execute(self.idex.instr, self.idex.ops, self.idex.pc)
+                new_exmem = EXMEM(self.idex.instr, result_ex)
+            # ID
+            if self.ifid:
+                instr, ops = stage.decode_operands(self.ifid.word, self.regs, self.fregs)
+                new_idex = IDEX(instr, ops, self.ifid.pc)
+            # IF
+            if self.pc < self.halt_address:
+                word = stage.fetch(self.memory, self.pc)
+                new_ifid = IFID(word, self.pc)
+        except (MemoryAccessError, DecodeError, ExecutionError) as error:
+            self.stop(fault=str(error))
+            return
+
+        # PROVISIONAL: esto se reemplaza al hacer saltos y terminacion
+        if new_ifid:
+            self.pc += 4
+        self.cycle += 1
+        self.time_ns += self.cycle_time_ns
+
+        # el "flanco de reloj": todos los registros se actualizan juntos
+        self.ifid = new_ifid
+        self.idex = new_idex
+        self.exmem = new_exmem
+        self.memwb = new_memwb
