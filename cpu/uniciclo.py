@@ -9,6 +9,7 @@ from isa.disasm import format_instruction
 
 class Uniciclo(Processor):
     name = "uniciclo"
+    cycle_time_ns = 0.75
 
     def reset(self):
         super().reset()

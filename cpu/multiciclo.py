@@ -22,6 +22,7 @@ STAGE_MODULES = {
 class Multiciclo(Processor):
     """Ejecuta una instruccion a la vez, una etapa por ciclo."""
     name = "multiciclo"
+    cycle_time_ns = 0.375
 
     def reset(self):
         super().reset()
