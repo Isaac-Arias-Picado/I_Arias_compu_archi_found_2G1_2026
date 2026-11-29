@@ -5,6 +5,7 @@ from cpu import stages as stage            # Operands, Result y las funciones de
 from cpu.base import ExecutionError, Processor
 from isa.decoder import DecodeError, decode
 from isa.disasm import format_instruction  # para escribir la instruccion en stages()
+from cpu.semantics import REG_A0
 
 
 # Registros no arquitectonicos para guardar los datos entre etapas
@@ -71,6 +72,9 @@ class Pipeline(Processor):
             # WB: primero, para que ID lea los registros ya escritos
             if self.memwb:
                 stage.write_back(self.memwb.instr, self.memwb.result, self.regs, self.fregs)
+                self.instructions += 1
+                if self.memwb.result.halt:
+                            self.stop(exit_code=self.memwb.result.exit_code)
             # MEM
             if self.exmem:
                 result_mem = stage.access_memory(self.exmem.instr, self.exmem.result, self.memory)
@@ -79,8 +83,10 @@ class Pipeline(Processor):
             if self.idex:
                 result_ex = stage.execute(self.idex.instr, self.idex.ops, self.idex.pc)
                 if self.idex.pc+4 != result_ex.next_pc:
-                    jump = result_ex.next_pc         
-                new_exmem = EXMEM(self.idex.instr, result_ex)
+                    jump = result_ex.next_pc     
+                if result_ex.halt:   
+                    jump = self.halt_address
+                new_exmem = EXMEM(self.idex.instr, result_ex)     
             # ID
             if self.ifid:
                 if (jump is None):
@@ -107,3 +113,5 @@ class Pipeline(Processor):
         self.idex = new_idex
         self.exmem = new_exmem
         self.memwb = new_memwb
+        if not self.halted and self.pc >= self.halt_address and self.ifid is None and self.idex is None and self.exmem is None and self.memwb is None:
+            self.stop(exit_code=self.regs.read(REG_A0))
