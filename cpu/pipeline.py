@@ -66,6 +66,7 @@ class Pipeline(Processor):
         new_idex = None
         new_exmem = None
         new_memwb = None
+        jump = None
         try:
             # WB: primero, para que ID lea los registros ya escritos
             if self.memwb:
@@ -77,22 +78,27 @@ class Pipeline(Processor):
             # EX
             if self.idex:
                 result_ex = stage.execute(self.idex.instr, self.idex.ops, self.idex.pc)
+                if self.idex.pc+4 != result_ex.next_pc:
+                    jump = result_ex.next_pc         
                 new_exmem = EXMEM(self.idex.instr, result_ex)
             # ID
             if self.ifid:
-                instr, ops = stage.decode_operands(self.ifid.word, self.regs, self.fregs)
-                new_idex = IDEX(instr, ops, self.ifid.pc)
+                if (jump is None):
+                    instr, ops = stage.decode_operands(self.ifid.word, self.regs, self.fregs)
+                    new_idex = IDEX(instr, ops, self.ifid.pc)
+                    
             # IF
-            if self.pc < self.halt_address:
+            if self.pc < self.halt_address and jump is None:
                 word = stage.fetch(self.memory, self.pc)
                 new_ifid = IFID(word, self.pc)
         except (MemoryAccessError, DecodeError, ExecutionError) as error:
             self.stop(fault=str(error))
             return
-
-        # PROVISIONAL: esto se reemplaza al hacer saltos y terminacion
-        if new_ifid:
-            self.pc += 4
+        
+        if (new_ifid is not None):
+             self.pc += 4
+        elif(jump is not None):
+            self.pc = jump
         self.cycle += 1
         self.time_ns += self.cycle_time_ns
 
