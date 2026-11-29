@@ -1,0 +1,104 @@
+import unittest
+from pathlib import Path
+
+from cpu.pipeline import Pipeline
+from cpu.uniciclo import Uniciclo
+from isa.assembler import assemble
+
+PROGRAMS = Path(__file__).parent / "programs"
+
+# Programas sin dependencias de datos entre instrucciones cercanas. Los demas
+# necesitan stalls o adelantamiento: agregarlos aqui al terminar cada fase.
+SIN_RIESGOS = ["pipeline_indep.s"]
+
+
+def run_both(source):
+    program = assemble(source)
+    single, pipe = Uniciclo(program), Pipeline(program)
+    single.run()
+    pipe.run()
+    return single, pipe
+
+
+class PipelineTests(unittest.TestCase):
+    def test_same_result_as_uniciclo(self):
+        for name in SIN_RIESGOS:
+            with self.subTest(name):
+                single, pipe = run_both((PROGRAMS / name).read_text(encoding="utf-8"))
+                self.assertIsNone(pipe.fault)
+                self.assertEqual(pipe.exit_code, single.exit_code)
+                self.assertEqual(pipe.instructions, single.instructions)
+                self.assertEqual(pipe.regs.dump(), single.regs.dump())
+                self.assertEqual(pipe.fregs.dump(), single.fregs.dump())
+                self.assertEqual(pipe.memory.dump(), single.memory.dump())
+
+    def test_ideal_cycles_are_instructions_plus_four(self):
+        # sin riesgos ni saltos: la primera instruccion tarda 5 ciclos y luego sale una por ciclo
+        _, pipe = run_both((PROGRAMS / "pipeline_indep.s").read_text(encoding="utf-8"))
+        self.assertEqual(pipe.cycle, pipe.instructions + 4)
+
+    def test_five_stages_are_filled(self):
+        pipe = Pipeline(assemble("addi a0, zero, 1\naddi a1, zero, 2\naddi a2, zero, 3\n"
+                                 "addi a3, zero, 4\naddi a4, zero, 5\nret"))
+        for _ in range(5):
+            pipe.step()
+        self.assertTrue(all(pipe.stages().values()))
+
+    def test_taken_branch_flushes_two_instructions(self):
+        source = (
+            "main:\n"
+            " addi a0, zero, 1\n"
+            " addi a1, zero, 1\n"
+            " nop\n"
+            " nop\n"
+            " beq a0, a1, salto\n"
+            " addi a2, zero, 77\n"   # esta esta en ID cuando beq esta en EX: debe descartarse
+            " addi a3, zero, 88\n"   # esta esta en IF: debe descartarse
+            "salto:\n"
+            " addi a4, zero, 5\n"
+            " ret\n"
+        )
+        single, pipe = run_both(source)
+        self.assertEqual(pipe.regs.read(12), 0)
+        self.assertEqual(pipe.regs.read(13), 0)
+        self.assertEqual(pipe.regs.read(14), 5)
+        self.assertEqual(pipe.regs.dump(), single.regs.dump())
+        self.assertEqual(pipe.instructions, single.instructions)
+        # 2 ciclos perdidos por el salto tomado
+        self.assertEqual(pipe.cycle, pipe.instructions + 4 + 2)
+
+    def test_not_taken_branch_loses_no_cycles(self):
+        source = (
+            "main:\n"
+            " addi a0, zero, 1\n"
+            " addi a1, zero, 2\n"
+            " nop\n"
+            " nop\n"
+            " beq a0, a1, salto\n"
+            " addi a2, zero, 7\n"
+            "salto:\n"
+            " ret\n"
+        )
+        single, pipe = run_both(source)
+        self.assertEqual(pipe.regs.dump(), single.regs.dump())
+        self.assertEqual(pipe.regs.read(12), 7)
+        self.assertEqual(pipe.cycle, pipe.instructions + 4)
+
+    def test_ecall_exit_discards_younger_instructions(self):
+        source = "main:\n li a0, 7\n li a7, 93\n nop\n nop\n ecall\n li a0, 1\n"
+        single, pipe = run_both(source)
+        self.assertIsNone(pipe.fault)
+        self.assertEqual(pipe.exit_code, 7)
+        self.assertEqual(pipe.exit_code, single.exit_code)
+        self.assertEqual(pipe.regs.read(10), 7)
+        self.assertEqual(pipe.instructions, single.instructions)
+
+    def test_invalid_access_stops_with_fault(self):
+        pipe = Pipeline(assemble("lw a0, -4(zero)"))
+        pipe.run()
+        self.assertTrue(pipe.halted)
+        self.assertIsNotNone(pipe.fault)
+
+
+if __name__ == "__main__":
+    unittest.main()
