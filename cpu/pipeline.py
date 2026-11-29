@@ -3,11 +3,10 @@ from dataclasses import dataclass          # para los registros de segmentacion
 from core.memory import MemoryAccessError, DEFAULT_SIZE
 from cpu import stages as stage            # Operands, Result y las funciones de cada etapa
 from cpu.base import ExecutionError, Processor
-from isa.decoder import DecodeError, decode
+from isa.decoder import DecodeError, decode, Instruction
 from isa.disasm import format_instruction  # para escribir la instruccion en stages()
-from cpu.semantics import REG_A0
-
-
+from cpu.semantics import REG_A0, FP_STORE_WIDTH
+from isa.instructions import FP_FORMS
 # Registros no arquitectonicos para guardar los datos entre etapas
 
 @dataclass(frozen=True)
@@ -18,20 +17,20 @@ class IFID:
 
 @dataclass(frozen=True)
 class IDEX:
-    instr: object
+    instr: Instruction
     ops: stage.Operands
     pc: int
 
 
 @dataclass(frozen=True)
 class EXMEM:
-    instr: object
+    instr: Instruction
     result: stage.Result
 
 
 @dataclass(frozen=True)
 class MEMWB:
-    instr: object
+    instr: Instruction
     result: stage.Result
 
 
@@ -68,6 +67,9 @@ class Pipeline(Processor):
         new_exmem = None
         new_memwb = None
         jump = None
+        stall = False
+        rw_idex = None
+        rw_exmem = None
         try:
             # WB: primero, para que ID lea los registros ya escritos
             if self.memwb:
@@ -91,19 +93,38 @@ class Pipeline(Processor):
             if self.ifid:
                 if (jump is None):
                     instr, ops = stage.decode_operands(self.ifid.word, self.regs, self.fregs)
-                    new_idex = IDEX(instr, ops, self.ifid.pc)
+                    rr_id=self.register_read(instr)
+                    if self.idex:
+                        rw_idex=self.register_write(self.idex.instr,result_ex.dest)
+                        if rw_idex is not None and rw_idex in rr_id:
+                            stall = True
+                        else:
+                            stall = False
+                            
+                    if self.exmem:
+                        rw_exmem=self.register_write(self.exmem.instr,self.exmem.result.dest)
+                        if rw_exmem is not None and rw_exmem in rr_id:
+                            stall = True
+                        elif stall == False:
+                            stall = False
+                        else:
+                            stall = True  
+                    if stall == True:
+                        new_ifid = self.ifid
+                    else:
+                        new_idex = IDEX(instr, ops, self.ifid.pc)
                     
             # IF
-            if self.pc < self.halt_address and jump is None:
+            if self.pc < self.halt_address and jump is None and stall == False:
                 word = stage.fetch(self.memory, self.pc)
                 new_ifid = IFID(word, self.pc)
         except (MemoryAccessError, DecodeError, ExecutionError) as error:
             self.stop(fault=str(error))
             return
         
-        if (new_ifid is not None):
+        if new_ifid is not None and stall == False:
              self.pc += 4
-        elif(jump is not None):
+        elif jump is not None:
             self.pc = jump
         self.cycle += 1
         self.time_ns += self.cycle_time_ns
@@ -115,3 +136,42 @@ class Pipeline(Processor):
         self.memwb = new_memwb
         if not self.halted and self.pc >= self.halt_address and self.ifid is None and self.idex is None and self.exmem is None and self.memwb is None:
             self.stop(exit_code=self.regs.read(REG_A0))
+    def register_read(self, instr):
+        lst = []
+        if(instr.name in FP_FORMS):
+            form = FP_FORMS[instr.name]
+            if(form.src1 is not None):
+                tpl = (form.src1,instr.rs1)
+                lst.append(tpl)
+            if(form.src2 is not None):
+                tpl = (form.src2,instr.rs2)
+                lst.append(tpl)
+            if(form.src3 is not None):
+                tpl = (form.src3,instr.rs3)
+                lst.append(tpl)
+        elif(instr.name in ("ecall","ebreak")):
+            lst.append(("x",10))
+            lst.append(("x",17))
+        elif(instr.name in FP_STORE_WIDTH):
+            lst.append(("x",instr.rs1))
+            lst.append(("f",instr.rs2))
+        else:
+            lst.append(("x",instr.rs1))
+            lst.append(("x",instr.rs2))
+        return lst
+    
+    def register_write(self,instr,dest):
+        if(dest == "x"):
+            return None if instr.rd == 0 else ("x",instr.rd)
+        elif(dest in ("fs","fd")):
+            return ("f",instr.rd)
+        else:
+            return None
+
+                       
+                       
+            
+        
+       
+            
+            
