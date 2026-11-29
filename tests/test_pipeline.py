@@ -7,9 +7,7 @@ from isa.assembler import assemble
 
 PROGRAMS = Path(__file__).parent / "programs"
 
-# Programas sin dependencias de datos entre instrucciones cercanas. Los demas
-# necesitan stalls o adelantamiento: agregarlos aqui al terminar cada fase.
-SIN_RIESGOS = ["pipeline_indep.s"]
+ALL_PROGRAMS = sorted(path.name for path in PROGRAMS.glob("*.s"))
 
 
 def run_both(source):
@@ -22,7 +20,7 @@ def run_both(source):
 
 class PipelineTests(unittest.TestCase):
     def test_same_result_as_uniciclo(self):
-        for name in SIN_RIESGOS:
+        for name in ALL_PROGRAMS:
             with self.subTest(name):
                 single, pipe = run_both((PROGRAMS / name).read_text(encoding="utf-8"))
                 self.assertIsNone(pipe.fault)
@@ -36,6 +34,19 @@ class PipelineTests(unittest.TestCase):
         # sin riesgos ni saltos: la primera instruccion tarda 5 ciclos y luego sale una por ciclo
         _, pipe = run_both((PROGRAMS / "pipeline_indep.s").read_text(encoding="utf-8"))
         self.assertEqual(pipe.cycle, pipe.instructions + 4)
+
+    def test_raw_hazard_stalls_two_cycles(self):
+        # dependencia con la instruccion de adelante: espera a que escriba en WB
+        source = "main:\n addi a0, zero, 1\n add a1, a0, a0\n ret\n"
+        single, pipe = run_both(source)
+        self.assertEqual(pipe.regs.dump(), single.regs.dump())
+        self.assertEqual(pipe.cycle, pipe.instructions + 4 + 2)
+
+    def test_raw_hazard_at_distance_two_stalls_one_cycle(self):
+        source = "main:\n addi a0, zero, 1\n nop\n add a1, a0, a0\n ret\n"
+        single, pipe = run_both(source)
+        self.assertEqual(pipe.regs.dump(), single.regs.dump())
+        self.assertEqual(pipe.cycle, pipe.instructions + 4 + 1)
 
     def test_five_stages_are_filled(self):
         pipe = Pipeline(assemble("addi a0, zero, 1\naddi a1, zero, 2\naddi a2, zero, 3\n"
@@ -52,8 +63,8 @@ class PipelineTests(unittest.TestCase):
             " nop\n"
             " nop\n"
             " beq a0, a1, salto\n"
-            " addi a2, zero, 77\n"   # esta esta en ID cuando beq esta en EX: debe descartarse
-            " addi a3, zero, 88\n"   # esta esta en IF: debe descartarse
+            " addi a2, zero, 77\n"   # se busca en ID cuando beq esta en EX: debe descartarse
+            " addi a3, zero, 88\n"   # se busca en IF: debe descartarse
             "salto:\n"
             " addi a4, zero, 5\n"
             " ret\n"
