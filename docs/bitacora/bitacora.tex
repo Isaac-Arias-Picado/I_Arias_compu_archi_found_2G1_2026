@@ -409,8 +409,10 @@ ese tiempo en cada ciclo, así que el tiempo total de una ejecución es
 \end{equation*}
 
 \paragraph{Tareas realizadas (Jose).}
-Se escribió el método que avanza un ciclo del procesador segmentado, con las cinco etapas
-trabajando a la vez sobre instrucciones distintas.
+Se terminó el procesador segmentado sin adelantamiento. Se agregaron los saltos con vaciado del
+pipeline, la terminación del programa y la instrucción \texttt{ecall}, el conteo de instrucciones
+y la detección de riesgos de datos con detención (stall), incluidos los registros de punto
+flotante. Se amplió el archivo de pruebas del segmentado.
 
 \paragraph{Avance de un ciclo.}
 En cada ciclo primero se calcula la salida de cada etapa, de WB hacia IF, usando lo que había en
@@ -420,11 +422,97 @@ ID lea los registros ya escritos. Cada etapa revisa antes si su registro de entr
 que eso es una burbuja y no hay nada que procesar. Las funciones de etapa son las mismas del
 uniciclo. Lo único que cambia es que cada una recibe sus datos del registro anterior, y que la
 instrucción y su PC viajan de un registro al siguiente junto con el dato nuevo que calculó la
-etapa. En esta versión el PC avanza de cuatro en cuatro sin corregirse por los saltos.
+etapa.
+
+\paragraph{Saltos.}
+Se usa predicción de salto no tomado: el procesador sigue trayendo las instrucciones siguientes
+como si el salto no fuera a ocurrir. El salto se resuelve en EX. Allí se compara el siguiente PC
+calculado con el PC de la instrucción más cuatro, y si son distintos hubo un salto, tomado o
+incondicional. En ese caso las instrucciones que están en ID y en IF son del camino equivocado, así
+que no avanzan: no se decodifica la de ID y no se trae una nueva. El PC pasa a valer el destino del
+salto. Un salto tomado cuesta dos ciclos, que son las dos instrucciones descartadas, y uno no
+tomado no cuesta ninguno.
+
+\paragraph{Conteo de instrucciones y terminación.}
+Una instrucción se cuenta cuando termina su paso por WB, no cuando entra al pipeline, porque las
+descartadas por un salto o por una detención no deben contarse. El programa termina cuando el PC ya
+llegó al final de la memoria y los cuatro registros de segmentación están vacíos, lo que significa
+que la última instrucción ya salió de WB. El código de salida es el valor de \texttt{a0}.
+
+Para \texttt{ecall} y \texttt{ebreak} se aplica el mismo mecanismo de los saltos. Al llegar a EX se
+trata como un salto al final de la memoria, de modo que las instrucciones de atrás se descartan, y
+cuando la instrucción llega a WB el procesador se detiene con el código de salida que ella indica.
+Se agregó una prueba para comprobar que la instrucción siguiente a un \texttt{ecall} no se ejecuta.
+
+\paragraph{Riesgos de datos.}
+Un riesgo de datos ocurre cuando una instrucción en ID necesita leer un registro que una
+instrucción de adelante todavía no ha escrito. Solo importan las instrucciones que están en EX y en
+MEM. La que está en WB no cuenta, porque WB escribe en el mismo ciclo antes de que ID lea. Con
+$L_{ID}$ el conjunto de registros que lee la instrucción de ID, $W_{EX}$ el registro que escribe la
+de EX y $W_{MEM}$ el que escribe la de MEM, la detección y la decisión de detener son
+
+\begin{align*}
+  riesgo &= (W_{EX} \in L_{ID}) \lor (W_{MEM} \in L_{ID}) \\
+  stall  &= riesgo \land \lnot salto
+\end{align*}
+
+Si hubo un salto en el mismo ciclo no se detiene nada, porque la instrucción de ID se descarta de
+todos modos. Cada registro se representa con el par formado por su banco, entero o flotante, y su
+número, ya que el registro 11 entero y el 11 de punto flotante son distintos. El registro \texttt{zero} nunca
+cuenta como escrito, porque no se puede modificar. El registro \texttt{f0} sí cuenta, porque en el banco de
+punto flotante es un registro normal.
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    Tipo de instrucción & Registros que lee \\
+    \midrule
+    Enteras, cargas, saltos & \texttt{rs1} y \texttt{rs2}, del banco entero. \\
+    Almacenamiento de punto flotante & \texttt{rs1} entero (la dirección) y \texttt{rs2} flotante (el dato). \\
+    Punto flotante con formato propio & Hasta tres fuentes, cada una del banco que indica su formato. \\
+    \texttt{ecall} y \texttt{ebreak} & \texttt{a0} y \texttt{a7}, aunque no aparezcan en la instrucción. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Registros leídos por la instrucción en ID}
+\end{table}
+
+Los registros que escribe una instrucción salen del tipo de destino que calcula la etapa de
+ejecución, que puede ser entero, flotante simple, flotante doble o ninguno, y del campo
+\texttt{rd}. Los almacenamientos y los saltos condicionales no escriben ningún registro.
+
+\paragraph{Detención.}
+Cuando hay una detención entra una burbuja a EX, la instrucción de ID se queda donde está en el
+registro IF/ID, no se trae ninguna instrucción nueva y el PC no cambia. Las etapas de adelante
+siguen avanzando para que el dato llegue a escribirse y el riesgo desaparezca solo. Según la
+distancia entre la instrucción que escribe y la que lee, el costo es
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}lXX@{}}
+    \toprule
+    Distancia & Dónde está el productor & Ciclos de detención \\
+    \midrule
+    1 (consecutivas) & EX & 2 \\
+    2 (una en medio) & MEM & 1 \\
+    3 o más & WB o ya terminó & 0 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Costo de un riesgo de datos sin adelantamiento}
+\end{table}
+
+Con esto el número de ciclos de un programa de $N$ instrucciones es
+
+\begin{equation*}
+  ciclos = N + 4 + detenciones + 2 \cdot saltos\ tomados
+\end{equation*}
 
 \paragraph{Verificación.}
-Con un programa corto de instrucciones independientes se comprobó que el pipeline se llena una
-etapa por ciclo y que desde el ciclo 5 hay una instrucción en cada etapa, y que los registros
-terminan con los valores esperados. Las 59 pruebas que ya existían siguen pasando.
+Los 15 programas de prueba del proyecto, entre ellos los generados con clang y los de punto flotante, terminan con los mismos
+registros, memoria, código de salida y número de instrucciones que el uniciclo. Se comprobaron los ciclos esperados
+con casos pequeños: un programa sin dependencias tarda $N+4$ ciclos, una dependencia entre
+instrucciones consecutivas agrega 2, una con una instrucción en medio agrega 1, y un salto tomado
+agrega 2. Con \texttt{pipeline\_raw}, de cuatro instrucciones, el resultado fue de 10 ciclos, que coincide con
+$4 + 4 + 2$. Se agregaron pruebas para estos casos y el conjunto completo llegó a 81 pruebas que pasan.
 
 \end{document}
