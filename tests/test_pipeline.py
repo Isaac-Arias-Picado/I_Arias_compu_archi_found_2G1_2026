@@ -10,9 +10,9 @@ PROGRAMS = Path(__file__).parent / "programs"
 ALL_PROGRAMS = sorted(path.name for path in PROGRAMS.glob("*.s"))
 
 
-def run_both(source):
+def run_both(source, forwarding=False):
     program = assemble(source)
-    single, pipe = Uniciclo(program), Pipeline(program)
+    single, pipe = Uniciclo(program), Pipeline(program, forwarding=forwarding)
     single.run()
     pipe.run()
     return single, pipe
@@ -52,15 +52,41 @@ class PipelineTests(unittest.TestCase):
         self.assertIsNotNone(pipe.snapshot()["fault"])
 
     def test_same_result_as_uniciclo(self):
+        for forwarding in (False, True):
+            for name in ALL_PROGRAMS:
+                with self.subTest(name, forwarding=forwarding):
+                    single, pipe = run_both((PROGRAMS / name).read_text(encoding="utf-8"), forwarding)
+                    self.assertIsNone(pipe.fault)
+                    self.assertEqual(pipe.exit_code, single.exit_code)
+                    self.assertEqual(pipe.instructions, single.instructions)
+                    self.assertEqual(pipe.regs.dump(), single.regs.dump())
+                    self.assertEqual(pipe.fregs.dump(), single.fregs.dump())
+                    self.assertEqual(pipe.memory.dump(), single.memory.dump())
+
+    def test_forwarding_never_takes_more_cycles_than_stalls(self):
         for name in ALL_PROGRAMS:
             with self.subTest(name):
-                single, pipe = run_both((PROGRAMS / name).read_text(encoding="utf-8"))
-                self.assertIsNone(pipe.fault)
-                self.assertEqual(pipe.exit_code, single.exit_code)
-                self.assertEqual(pipe.instructions, single.instructions)
-                self.assertEqual(pipe.regs.dump(), single.regs.dump())
-                self.assertEqual(pipe.fregs.dump(), single.fregs.dump())
-                self.assertEqual(pipe.memory.dump(), single.memory.dump())
+                source = (PROGRAMS / name).read_text(encoding="utf-8")
+                _, stalls = run_both(source)
+                _, forwarded = run_both(source, forwarding=True)
+                self.assertLessEqual(forwarded.cycle, stalls.cycle)
+
+    def test_forwarding_removes_the_stalls_of_alu_dependencies(self):
+        # distancia 1 (desde MEM) y distancia 2 (desde WB), sin ningun ciclo perdido
+        source = "main:\n addi a0, zero, 1\n add a1, a0, a0\n sub a2, a1, a0\n ret\n"
+        single, pipe = run_both(source, forwarding=True)
+        self.assertEqual(pipe.regs.dump(), single.regs.dump())
+        self.assertEqual(pipe.cycle, pipe.instructions + 4)
+
+    def test_forwarding_load_use_stalls_one_cycle(self):
+        # el dato del lw existe hasta MEM, asi que la que lo usa justo detras espera un ciclo
+        # el sw tambien recibe su dato adelantado (a0 recien calculado)
+        source = ("main:\n addi a0, zero, 5\n sw a0, 64(zero)\n lw a1, 64(zero)\n"
+                  " add a2, a1, a1\n ret\n")
+        single, pipe = run_both(source, forwarding=True)
+        self.assertEqual(pipe.regs.dump(), single.regs.dump())
+        self.assertEqual(pipe.regs.read(12), 10)
+        self.assertEqual(pipe.cycle, pipe.instructions + 4 + 1)
 
     def test_ideal_cycles_are_instructions_plus_four(self):
         # sin riesgos ni saltos: la primera instruccion tarda 5 ciclos y luego sale una por ciclo
