@@ -1,4 +1,4 @@
-import { PROGRAMS } from './programs.js';
+import { PROGRAMS, LIVE_MODELS, verifyProcessor } from './programs.js';
 import { openPair } from './pair.js';
 import { renderHistory, renderLive } from './views.js';
 
@@ -31,7 +31,6 @@ for (const holder of document.querySelectorAll('[data-icon]')) {
   holder.outerHTML = icon(holder.dataset.icon);
 }
 
-const models = [{id:'single', label:'Uniciclo'}, {id:'multi', label:'Multiciclo'}];
 let program = PROGRAMS[0];
 let timer = null;
 let state = 'ready';
@@ -52,9 +51,11 @@ async function motor(action) {
   updateControls();
   try {
     const response = await fetch('/api/uniciclo', {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action,session,model:byId('model').value,source:action === 'assemble' ? program.source : undefined})});
+      body:JSON.stringify({action, session, model:byId('model').value, stop_on:byId('risk-filter').value,
+        source:action === 'assemble' ? program.source : undefined})});
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'No se pudo ejecutar el programa.');
+    verifyProcessor(byId('model').value, result.frame);
     session = result.session;
     frame = result.frame;
     frame.memory = Uint8Array.from(atob(frame.memory), char => char.charCodeAt(0));
@@ -63,6 +64,11 @@ async function motor(action) {
       if (!frame.fault) saveRun([frame]);
     }
     state = frame.halted ? 'done' : timer !== null ? 'running' : 'paused';
+    const filter = byId('risk-filter').value;
+    if (!frame.halted && frame.hazards.some(event => filter === 'any' || filter === event.kind)) {
+      stopTimer();
+      state = 'hazard';
+    }
     if (action === 'assemble' || action === 'reset') { state = 'ready'; showView('compare'); }
   } catch (error) {
     stopTimer();
@@ -136,6 +142,8 @@ function updateControls() {
   byId('assemble').disabled = busy || !program.source.trim();
   byId('choose-program').disabled = busy;
   byId('model').disabled = busy;
+  byId('risk-field').hidden = byId('model').value !== 'stall';
+  byId('risk-filter').disabled = busy;
   const playing = timer !== null;
   byId('play').innerHTML = icon(playing ? 'pause' : 'play') + '<span>' + (playing ? 'Pausar' : 'Reproducir') + '</span>';
   const names = {ready:'Listo para iniciar', paused:'En pausa', running:'En reproducción', hazard:'Pausa por riesgo', done:'Comparación finalizada', local:'Vista previa del archivo'};
@@ -227,7 +235,7 @@ function changePage(page) {
     if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
-  if (page === 'history') byId('history-body').innerHTML = renderHistory({models, entries:history});
+  if (page === 'history') byId('history-body').innerHTML = renderHistory({models:LIVE_MODELS, entries:history});
 }
 
 for (const button of document.querySelectorAll('[data-page]')) {
@@ -308,20 +316,50 @@ dialog.addEventListener('click', event => {
   const rect = dialog.getBoundingClientRect();
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
 });
+let pendingImport;
+dialog.addEventListener('close', () => {
+  pendingImport?.abort();
+  byId('import-status').hidden = true;
+});
 byId('local-file').addEventListener('change', async event => {
   const file = event.target.files[0];
   if (!file) return;
+  event.target.value = '';
+  pendingImport?.abort();
+  const request = new AbortController();
+  pendingImport = request;
+  const status = byId('import-status');
+  const isC = /\.c$/i.test(file.name);
+  byId('import-error').hidden = true;
+  status.textContent = isC ? 'Compilando ' + file.name + ' para RISC-V…' : 'Leyendo archivo…';
+  status.hidden = false;
   try {
     if (file.size > 1024 * 1024) throw new Error('Elegí un archivo de texto de hasta 1 MiB.');
     const source = await file.text();
-    if (!source.trim() || source.includes('\0')) throw new Error('Elegí un archivo de ensamblador con texto legible.');
-    selectProgram({title:file.name, file:file.name, source});
+    if (!source.trim() || source.includes('\0')) throw new Error('El archivo debe contener código en texto legible.');
+    let next = {title:file.name, file:file.name, source};
+    if (isC) {
+      const response = await fetch('/api/uniciclo', {
+        method:'POST', headers:{'Content-Type':'application/json'}, signal:request.signal,
+        body:JSON.stringify({action:'compile', source}),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo compilar el archivo C.');
+      next = {title:file.name, file:file.name.replace(/\.c$/i, '.s'), source:result.assembly,
+        cFile:file.name, cSource:source};
+    }
+    if (request.signal.aborted || !dialog.open) return;
+    selectProgram(next);
     dialog.close();
   } catch (error) {
-    byId('import-error').textContent = error.message || 'No se pudo leer el archivo.';
+    if (request.signal.aborted || !dialog.open) return;
+    byId('import-error').textContent = (error.message || 'No se pudo leer el archivo.').replaceAll('<stdin>', () => file.name);
     byId('import-error').hidden = false;
   } finally {
-    event.target.value = '';
+    if (pendingImport === request) {
+      pendingImport = null;
+      status.hidden = true;
+    }
   }
 });
 

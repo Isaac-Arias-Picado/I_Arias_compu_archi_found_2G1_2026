@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { compileC } from './compilador.mjs';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,13 @@ export async function serveMotor(req, res) {
   }
   let data;
   try { data = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400,{error:'JSON inválido.'}); }
+  if (data?.action === 'compile') {
+    try {
+      return reply(200, {assembly: await compileC(data.source)});
+    } catch (error) {
+      return reply(422, {error: error.message});
+    }
+  }
   if (!['assemble','step','run','reset'].includes(data?.action) ||
       (data.action === 'assemble' && typeof data.source !== 'string')) return reply(400,{error:'Operación inválida.'});
   try {

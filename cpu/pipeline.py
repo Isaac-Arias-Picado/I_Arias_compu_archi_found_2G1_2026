@@ -3,6 +3,7 @@ from dataclasses import dataclass          # para los registros de segmentacion
 from core.memory import MemoryAccessError, DEFAULT_SIZE
 from cpu import stages as stage            # Operands, Result y las funciones de cada etapa
 from cpu.base import ExecutionError, Processor
+from cpu.control import modules_used
 from isa.decoder import DecodeError, decode, Instruction
 from isa.disasm import format_instruction  # para escribir la instruccion en stages()
 from cpu.semantics import REG_A0, FP_STORE_WIDTH
@@ -49,93 +50,105 @@ class Pipeline(Processor):
         self.exmem = None
         self.memwb = None
 
+        self._cycle_stages = dict.fromkeys(("IF", "ID", "EX", "MEM", "WB"))
+
     def stages(self):
-        return {
-            "IF": format_instruction(decode(stage.fetch(self.memory, self.pc))) if self.pc < self.halt_address else None,
-            "ID": format_instruction(decode(self.ifid.word)) if self.ifid else None,
-            "EX": format_instruction(self.idex.instr) if self.idex else None,
-            "MEM": format_instruction(self.exmem.instr) if self.exmem else None,
-            "WB": format_instruction(self.memwb.instr) if self.memwb else None,
-        }
+        # Describe la actividad del último ciclo, sin volver a leer la memoria.
+        visible = {}
+        for name, item in self._cycle_stages.items():
+            if isinstance(item, int):
+                try:
+                    item = decode(item)
+                except DecodeError:
+                    # Una palabra especulativa puede descartarse antes de llegar a ID.
+                    visible[name] = f"0x{item:08X}"
+                    continue
+            visible[name] = format_instruction(item) if item is not None else None
+        return visible
 
     def step(self):
         if self.halted:
             return
-        # salidas de este ciclo: lo que tendra cada registro el ciclo siguiente
-        new_ifid = None
-        new_idex = None
-        new_exmem = None
-        new_memwb = None
+        self.active_modules = set()
+        self.hazards = []
+        occupied = self._cycle_stages = {
+            "IF": None,
+            "ID": self.ifid.word if self.ifid else None,
+            "EX": self.idex.instr if self.idex else None,
+            "MEM": self.exmem.instr if self.exmem else None,
+            "WB": self.memwb.instr if self.memwb else None,
+        }
+        new_ifid = new_idex = new_exmem = new_memwb = None
         jump = None
         stall = False
-        rw_idex = None
-        rw_exmem = None
         try:
-            # WB: primero, para que ID lea los registros ya escritos
             if self.memwb:
                 stage.write_back(self.memwb.instr, self.memwb.result, self.regs, self.fregs)
+                dest = self.memwb.result.dest
+                if dest:
+                    self.active_modules.update(("writeback", "regfile" if dest == "x" else "fregfile"))
                 self.instructions += 1
                 if self.memwb.result.halt:
-                            self.stop(exit_code=self.memwb.result.exit_code)
-            # MEM
+                    self.stop(exit_code=self.memwb.result.exit_code)
+
             if self.exmem:
                 result_mem = stage.access_memory(self.exmem.instr, self.exmem.result, self.memory)
+                if self.exmem.result.address is not None:
+                    self.active_modules.add("dmem")
                 new_memwb = MEMWB(self.exmem.instr, result_mem)
-            # EX
+
             if self.idex:
-                result_ex = stage.execute(self.idex.instr, self.idex.ops, self.idex.pc)
-                if self.idex.pc+4 != result_ex.next_pc:
-                    jump = result_ex.next_pc     
-                if result_ex.halt:   
+                instr = self.idex.instr
+                result_ex = stage.execute(instr, self.idex.ops, self.idex.pc)
+                self.active_modules.update(modules_used(instr) & {"alu", "fpu", "branch"})
+                if result_ex.halt:
                     jump = self.halt_address
-                new_exmem = EXMEM(self.idex.instr, result_ex)     
-            # ID
-            if self.ifid:
-                if (jump is None):
-                    instr, ops = stage.decode_operands(self.ifid.word, self.regs, self.fregs)
-                    rr_id=self.register_read(instr)
-                    if self.idex:
-                        rw_idex=self.register_write(self.idex.instr,result_ex.dest)
-                        if rw_idex is not None and rw_idex in rr_id:
-                            stall = True
-                        else:
-                            stall = False
-                            
-                    if self.exmem:
-                        rw_exmem=self.register_write(self.exmem.instr,self.exmem.result.dest)
-                        if rw_exmem is not None and rw_exmem in rr_id:
-                            stall = True
-                        elif stall == False:
-                            stall = False
-                        else:
-                            stall = True  
-                    if stall == True:
-                        new_ifid = self.ifid
-                    else:
-                        new_idex = IDEX(instr, ops, self.ifid.pc)
-                    
-            # IF
-            if self.pc < self.halt_address and jump is None and stall == False:
+                elif result_ex.next_pc != self.idex.pc + 4:
+                    jump = result_ex.next_pc
+                if jump is not None:
+                    self.active_modules.update(("control", "pc", "hazard"))
+                    self.hazards.append({"kind": "control", "label":
+                        f"{format_instruction(instr)}: se redirige el PC a 0x{jump:08X} y se vacían IF e ID."})
+                new_exmem = EXMEM(instr, result_ex)
+
+            if self.ifid and jump is None:
+                instr, ops = stage.decode_operands(self.ifid.word, self.regs, self.fregs)
+                self.active_modules.update(modules_used(instr) & {"control", "regfile", "fregfile", "immgen"})
+                sources = self.register_read(instr)
+                for producer in (new_exmem, self.exmem):
+                    if producer is None:
+                        continue
+                    register = self.register_write(producer.instr, producer.result.dest)
+                    if register in sources:
+                        bank, index = register
+                        self.hazards.append({"kind": "data", "label":
+                            f"{format_instruction(instr)} espera en ID por {bank}{index}; burbuja hacia EX."})
+                        self.active_modules.add("hazard")
+                        stall = True
+                        break
+                if stall:
+                    new_ifid = self.ifid
+                else:
+                    new_idex = IDEX(instr, ops, self.ifid.pc)
+
+            if self.pc < self.halt_address and jump is None and not stall:
                 word = stage.fetch(self.memory, self.pc)
+                occupied["IF"] = word
+                self.active_modules.update(("pc", "imem"))
                 new_ifid = IFID(word, self.pc)
+                self.pc += 4
+            elif jump is not None:
+                self.pc = jump
         except (MemoryAccessError, DecodeError, ExecutionError) as error:
             self.stop(fault=str(error))
             return
-        
-        if new_ifid is not None and stall == False:
-             self.pc += 4
-        elif jump is not None:
-            self.pc = jump
+
         self.cycle += 1
         self.time_ns += self.cycle_time_ns
-
-        # el "flanco de reloj": todos los registros se actualizan juntos
-        self.ifid = new_ifid
-        self.idex = new_idex
-        self.exmem = new_exmem
-        self.memwb = new_memwb
-        if not self.halted and self.pc >= self.halt_address and self.ifid is None and self.idex is None and self.exmem is None and self.memwb is None:
+        self.ifid, self.idex, self.exmem, self.memwb = new_ifid, new_idex, new_exmem, new_memwb
+        if self.pc >= self.halt_address and not any((self.ifid, self.idex, self.exmem, self.memwb)) and not self.halted:
             self.stop(exit_code=self.regs.read(REG_A0))
+
     def register_read(self, instr):
         lst = []
         if(instr.name in FP_FORMS):
@@ -167,11 +180,3 @@ class Pipeline(Processor):
             return ("f",instr.rd)
         else:
             return None
-
-                       
-                       
-            
-        
-       
-            
-            

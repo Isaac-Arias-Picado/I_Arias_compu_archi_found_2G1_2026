@@ -19,6 +19,38 @@ def run_both(source):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_snapshots_survive_speculative_fetch_and_match_cycle_events(self):
+        pipe = Pipeline(assemble("addi a0, zero, 3\nadd a1, a0, a0\nret"))
+        self.assertFalse(any(pipe.snapshot()["stages"].values()))
+        events = []
+        while not pipe.halted and pipe.cycle < 32:
+            pipe.step()
+            frame = pipe.snapshot()
+            for event in frame["hazards"]:
+                events.append(event["kind"])
+                self.assertIn("hazard", frame["active_modules"])
+                if event["kind"] == "data":
+                    self.assertIn("x10", event["label"])
+                    self.assertTrue(frame["stages"]["ID"].startswith("add "))
+                else:
+                    self.assertIsNotNone(frame["stages"]["EX"])
+        self.assertEqual(events, ["data", "data", "control"])
+        self.assertIsNone(pipe.fault)
+        self.assertEqual(pipe.regs.read(11), 6)
+        self.assertEqual(pipe.exit_code, 3)
+        pipe.reset()
+        self.assertEqual(pipe.hazards, [])
+        self.assertFalse(any(pipe.snapshot()["stages"].values()))
+
+    def test_snapshot_does_not_hide_an_invalid_executed_instruction(self):
+        pipe = Pipeline(assemble("addi a0, zero, 1\nret"))
+        pipe.memory.write(0, 4, 0)
+        pipe.step()
+        self.assertEqual(pipe.snapshot()["stages"]["IF"], "0x00000000")
+        pipe.step()
+        self.assertTrue(pipe.halted)
+        self.assertIsNotNone(pipe.snapshot()["fault"])
+
     def test_same_result_as_uniciclo(self):
         for name in ALL_PROGRAMS:
             with self.subTest(name):
