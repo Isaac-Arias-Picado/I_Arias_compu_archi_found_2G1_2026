@@ -220,13 +220,20 @@ export function renderLive({frame, program, view, tab, page, model}) {
     const names = {regfile:'regs', writeback:'wb'};
     const active = frame.active_modules.map(name => names[name] || name);
     const display = {...frame, active_modules:active};
+    const risks = frame.hazards.map(event => esc(event.label)).join(' · ');
     return `<article class="av-panel av-model av-side-0 av-live-model"><div class="av-model-head"><h3>Procesador ${modelsInSpanish[model].toLowerCase()}</h3></div>
       <figure class="av-figure">${diagram(model,display,0)}</figure>
       <div class="av-state"><span>Ciclo <b>${frame.cycle}</b></span><span>Tiempo <b>${frame.time_ns} ns</b></span><span>PC <b>0x${hex(frame.pc)}</b></span></div>
-      ${stageList(model, frame)}<div class="av-active-modules"><span>Módulos activos</span><ul>${(frame.active_modules.length ? frame.active_modules : ['Ninguno']).map(name => '<li>' + esc(name) + '</li>').join('')}</ul></div></article>`;
+      ${stageList(model, frame)}
+      ${model === 'stall' ? `<div class="av-hazards${risks ? ' av-has-risk' : ''}">${icon('risk')}<span>${risks || 'Sin riesgos en este ciclo'}</span></div>` : ''}
+      <div class="av-active-modules"><span>Módulos activos</span><ul>${(frame.active_modules.length ? frame.active_modules : ['Ninguno']).map(name => '<li>' + esc(name) + '</li>').join('')}</ul></div></article>`;
   }
   if (view === 'metrics') return renderMetrics({models:[{id:model,label:modelsInSpanish[model]}],modelIds:[model],frames:[frame]});
   const tabs = {regs:'Registros',fp:'Registros flotantes',memory:'Memoria',code:'Código fuente'};
+  if (program.cFile) {
+    tabs.code = 'Ensamblador';
+    tabs.c = 'C original';
+  }
   const buttons = Object.entries(tabs).map(([id,label]) => `<button data-inspect-tab="${id}" aria-pressed="${tab === id}">${label}</button>`).join('');
   let content;
   if (tab === 'memory') {
@@ -235,6 +242,8 @@ export function renderLive({frame, program, view, tab, page, model}) {
       + memoryView(frame.memory,page*128,Math.min((page+1)*128,frame.memory.length));
   } else if (tab === 'fp') {
     content = '<dl class="av-registers">' + frame.fregs.map((bits,i)=>`<div class="av-register"><dt>f${i}</dt><dd>0x${esc(bits)}</dd></div>`).join('') + '</dl>';
+  } else if (tab === 'c' && program.cFile) {
+    content = codeView({file:program.cFile, source:program.cSource});
   } else content = tab === 'code' ? codeView(program) : registerView(frame);
   return `<section class="av-panel av-inspector"><div class="av-inspector-bar"><div class="av-tabs">${buttons}</div></div>${content}</section>`;
 }

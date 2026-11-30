@@ -9,10 +9,12 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cpu.base import DEFAULT_MAX_CYCLES
 from cpu.multiciclo import Multiciclo
+from cpu.pipeline import Pipeline
 from cpu.uniciclo import Uniciclo
 from isa.assembler import assemble
 
 sessions = {}
+MODELS = {"single": Uniciclo, "multi": Multiciclo, "stall": Pipeline}
 
 
 def handle(request):
@@ -26,7 +28,10 @@ def handle(request):
         program = assemble(request["source"])
         if not program.text:
             raise ValueError("El programa no contiene instrucciones.")
-        cpu = (Multiciclo if request.get("model") == "multi" else Uniciclo)(program)
+        model = request.get("model", "single")
+        if model not in MODELS:
+            raise ValueError("Microarquitectura no disponible.")
+        cpu = MODELS[model](program)
         if key not in sessions:
             if len(sessions) >= 64:
                 raise ValueError("Demasiadas sesiones activas.")
@@ -40,7 +45,16 @@ def handle(request):
             if cpu.cycle >= DEFAULT_MAX_CYCLES and not cpu.halted:
                 cpu.stop(fault="Límite de ciclos excedido")
         elif action == "run":
-            cpu.run()
+            stop_on = request.get("stop_on")
+            if isinstance(cpu, Pipeline) and stop_on in ("data", "control", "any"):
+                while not cpu.halted and cpu.cycle < DEFAULT_MAX_CYCLES:
+                    cpu.step()
+                    if any(stop_on in (event["kind"], "any") for event in cpu.hazards):
+                        break
+                if not cpu.halted and cpu.cycle >= DEFAULT_MAX_CYCLES:
+                    cpu.stop(fault="Límite de ciclos excedido")
+            else:
+                cpu.run()
         elif action == "reset":
             cpu.reset()
         else:

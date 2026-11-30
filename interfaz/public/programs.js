@@ -1,3 +1,15 @@
+export const LIVE_MODELS = [
+  {id:'single', label:'Uniciclo', processor:'uniciclo'},
+  {id:'multi', label:'Multiciclo', processor:'multiciclo'},
+  {id:'stall', label:'Segmentado con esperas', processor:'segmentado con stalls'},
+];
+
+export function verifyProcessor(id, frame) {
+  if (LIVE_MODELS.find(model => model.id === id)?.processor !== frame.processor) {
+    throw new Error('El servidor devolvió otro procesador. Reiniciá ArquiLab para cargar el motor actualizado.');
+  }
+}
+
 export const PROGRAMS = [
   {
     "id": "suma",

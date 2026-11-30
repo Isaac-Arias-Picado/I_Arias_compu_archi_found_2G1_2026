@@ -29,7 +29,7 @@
         <div class="hero-copy">
           <span class="architecture"><i data-icon="chip"></i> RISC-V <span>/</span> RV32GC</span>
           <h1 id="hero-title">Simulador de procesadores</h1>
-          <p>Ejecutá ensamblador RISC-V y seguí cada instrucción, ciclo a ciclo.</p>
+          <p>Cargá un programa en C o ensamblador RISC-V y seguí su ejecución ciclo a ciclo.</p>
         </div>
         <div class="program-preview" aria-label="Editor del programa">
           <div class="preview-bar"><span><i data-icon="code"></i><span id="preview-file"></span></span><label for="asm-editor">Editar ASM</label></div>
@@ -47,7 +47,10 @@
             <select id="speed"><option value="1500">1,5 s</option><option value="1000" selected>1 s</option><option value="500">0,5 s</option><option value="250">0,25 s</option></select>
           </label>
           <label class="control-group"><span class="field-label">Microarquitectura</span>
-            <select id="model"><option value="single">Uniciclo</option><option value="multi">Multiciclo</option><option disabled>Segmentado con esperas · pendiente</option><option disabled>Segmentado con adelantamiento · pendiente</option></select>
+            <select id="model"><option value="single">Uniciclo</option><option value="multi">Multiciclo</option><option value="stall">Segmentado con esperas</option><option disabled>Segmentado con adelantamiento · pendiente</option></select>
+          </label>
+          <label id="risk-field" class="control-group" hidden><span class="field-label">Pausar en riesgo</span>
+            <select id="risk-filter"><option value="off">Desactivado</option><option value="data">De datos</option><option value="control">De control</option><option value="any">Cualquier riesgo</option></select>
           </label>
         </div>
         <div class="transport" aria-label="Ejecución">
@@ -85,9 +88,10 @@
     <div class="dialog-head"><h2 id="dialog-title">Elegir programa</h2><button type="button" id="close-dialog" class="icon-only control-btn" aria-label="Cerrar"><i data-icon="close"></i></button></div>
     <div id="program-options"></div>
     <div class="import-block">
-      <h3>Ejecutar en el simulador Python</h3><p>Abrí un programa ensamblador o probá el archivo del proyecto.</p>
+      <h3>Abrir un programa</h3><p>Elegí un archivo C con <code>main</code> o un archivo de ensamblador. El código C se compila en esta computadora.</p>
       <button type="button" class="control-btn" id="real-example">Probar pipeline_raw.s</button>
-      <label class="control-btn file-load"><i data-icon="upload"></i>Abrir archivo local<input id="local-file" type="file" accept=".s,.asm,.txt,text/plain"></label>
+      <label class="control-btn file-load"><i data-icon="upload"></i>Abrir C o ensamblador<input id="local-file" type="file" accept=".c,.s,.asm,.txt,text/plain"></label>
+      <p id="import-status" role="status" hidden></p>
       <p id="import-error" role="alert" hidden></p>
     </div>
   </dialog>

@@ -1,10 +1,9 @@
-import { PROGRAMS } from './programs.js';
+import { PROGRAMS, LIVE_MODELS, verifyProcessor } from './programs.js';
 import { MODELS, PROGRAMS as DEMOS, getTrace } from './demo.js';
 import { renderComparison, renderMetrics } from './views.js';
 
 const el = id => document.getElementById('pair-' + id);
-const models = [{id:'single', label:'Uniciclo'}, {id:'multi', label:'Multiciclo'}];
-const liveIds = ['single','single'];
+const liveIds = ['single','stall'];
 const sides = [0, 1];
 const sessions = [null, null];
 let programs = [...PROGRAMS];
@@ -38,7 +37,7 @@ function updateOptions() {
 
 function draw() {
   const ids = isLive() ? liveIds : demoIds;
-  const context = {models:isLive() ? models : MODELS,modelIds:ids,frames};
+  const context = {models:isLive() ? LIVE_MODELS : MODELS,modelIds:ids,frames};
   if (frames.length === 2) {
     el('body').innerHTML = renderComparison(context);
     el('metrics').innerHTML = renderMetrics(context);
@@ -66,6 +65,7 @@ async function liveFrame(i,action) {
     body:JSON.stringify({action, session:sessions[i], model:liveIds[i], source:action === 'assemble' ? choices[i].source : undefined})});
   const data = await response.json();
   if (!response.ok) throw Error('Procesador ' + 'AB'[i] + ': ' + (data.error || 'Error del motor'));
+  verifyProcessor(liveIds[i], data.frame);
   sessions[i] = data.session;
   const aliases = {regfile:'regs',writeback:'wb'};
   data.frame.active_modules = data.frame.active_modules.map(name => aliases[name] || name);
@@ -109,7 +109,7 @@ export function openPair(current) {
   if (!programs.includes(current)) programs.push(current);
   if (!initialized) {
     initialized = true;
-    choices[0] = current;
+    choices = [current, current];
     updateOptions();
     void execute('assemble');
   } else if (!busy) updateOptions();

@@ -101,7 +101,7 @@ dialog::backdrop { background: #12252280; }
 .file-load { position: relative; overflow: hidden; }
 .file-load input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .file-load:focus-within { outline: 3px solid #217cba; outline-offset: 2px; }
-#import-error { color: #92451e; }
+#import-error { color: #92451e; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   .toolbar { justify-content: flex-start; }
   .hero { grid-template-columns: minmax(0,1fr) minmax(225px,33%); gap: 1rem; }
