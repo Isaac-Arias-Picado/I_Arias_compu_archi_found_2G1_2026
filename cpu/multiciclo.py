@@ -2,6 +2,7 @@ from core.memory import MemoryAccessError
 from cpu import stages as stage
 from cpu.base import ExecutionError, Processor
 from cpu.control import modules_used
+from cpu.latencias import MULTICICLO_NS
 from cpu.semantics import FP_LOAD_INFO, FP_STORE_WIDTH, LOAD_INFO, REG_A0, STORE_WIDTH
 from isa.decoder import DecodeError, decode
 from isa.disasm import format_instruction
@@ -22,7 +23,7 @@ STAGE_MODULES = {
 class Multiciclo(Processor):
     """Ejecuta una instruccion a la vez, una etapa por ciclo."""
     name = "multiciclo"
-    cycle_time_ns = 0.375
+    cycle_time_ns = MULTICICLO_NS
 
     def reset(self):
         super().reset()
@@ -50,7 +51,7 @@ class Multiciclo(Processor):
         self.current_stage = current
         self.active_modules = self._modules(current)
         self.cycle += 1
-        self.time_ns += self.cycle_time_ns
+        self.time_ns = self.cycle * self.cycle_time_ns
         if following:
             self.next_stage = following
         else:

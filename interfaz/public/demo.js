@@ -143,7 +143,7 @@ export const PROGRAMS = Object.entries(examples).map(([id, example]) => ({
 
 const phases = ['IF', 'ID', 'EX', 'MEM', 'WB'];
 // Latencias ilustrativas en ns, únicamente para las métricas del prototipo.
-const period = { single: 4, multi: 1, stall: 1.25, forward: 1.5 };
+const period = { single: 0.9, multi: 0.3, stall: 0.3, forward: 0.325 };
 
 function initialFrame(example, model) {
   const memory = Array(64).fill(0);

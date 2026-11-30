@@ -1,6 +1,7 @@
 import unittest
 from pathlib import Path
 
+from cpu.multiciclo import Multiciclo
 from cpu.pipeline import Pipeline
 from cpu.uniciclo import Uniciclo
 from isa.assembler import assemble
@@ -167,6 +168,34 @@ class PipelineTests(unittest.TestCase):
         pipe.run()
         self.assertTrue(pipe.halted)
         self.assertIsNotNone(pipe.fault)
+
+
+class CycleTimeTests(unittest.TestCase):
+    def test_time_is_cycles_times_cycle_time(self):
+        for forwarding in (False, True):
+            with self.subTest(forwarding=forwarding):
+                cpu = Pipeline(assemble((PROGRAMS / "pipeline_loaduse.s").read_text()), forwarding=forwarding)
+                cpu.run()
+                self.assertEqual(cpu.time_ns, cpu.cycle * cpu.cycle_time_ns)
+
+    def test_cycle_times_follow_the_hardware_model(self):
+        program = assemble("addi a0, zero, 1")
+        uniciclo, multiciclo = Uniciclo(program), Multiciclo(program)
+        stalls = Pipeline(program, forwarding=False)
+        forwarding = Pipeline(program, forwarding=True)
+        # el adelantamiento alarga el ciclo, el uniciclo es el mas lento
+        self.assertGreater(forwarding.cycle_time_ns, stalls.cycle_time_ns)
+        self.assertGreater(uniciclo.cycle_time_ns, forwarding.cycle_time_ns)
+        self.assertGreaterEqual(stalls.cycle_time_ns, multiciclo.cycle_time_ns)
+
+    def test_forwarding_still_wins_in_time_on_dependent_code(self):
+        source = (PROGRAMS / "pipeline_loop.s").read_text()
+        times = {}
+        for forwarding in (False, True):
+            cpu = Pipeline(assemble(source), forwarding=forwarding)
+            cpu.run()
+            times[forwarding] = cpu.time_ns
+        self.assertLess(times[True], times[False])
 
 
 if __name__ == "__main__":

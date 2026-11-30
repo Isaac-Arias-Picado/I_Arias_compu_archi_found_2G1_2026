@@ -2,6 +2,7 @@ from core.memory import MemoryAccessError
 from cpu import stages as stage
 from cpu.base import ExecutionError, Processor
 from cpu.control import modules_used
+from cpu.latencias import UNICICLO_NS
 from cpu.semantics import REG_A0
 from isa.decoder import DecodeError
 from isa.disasm import format_instruction
@@ -9,7 +10,7 @@ from isa.disasm import format_instruction
 
 class Uniciclo(Processor):
     name = "uniciclo"
-    cycle_time_ns = 0.75
+    cycle_time_ns = UNICICLO_NS
 
     def reset(self):
         super().reset()
@@ -36,7 +37,7 @@ class Uniciclo(Processor):
         self.last = instr
         self.active_modules = modules_used(instr)
         self.cycle += 1
-        self.time_ns += self.cycle_time_ns
+        self.time_ns = self.cycle * self.cycle_time_ns
         self.instructions += 1
         if not self.halted and self.pc == self.halt_address:
             self.stop(exit_code=self.regs.read(REG_A0))
