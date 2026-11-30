@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import dataclass          # para los registros de segmentacion
 
 from core.memory import MemoryAccessError, DEFAULT_SIZE
@@ -6,7 +7,7 @@ from cpu.base import ExecutionError, Processor
 from cpu.control import modules_used
 from isa.decoder import DecodeError, decode, Instruction
 from isa.disasm import format_instruction  # para escribir la instruccion en stages()
-from cpu.semantics import REG_A0, FP_STORE_WIDTH
+from cpu.semantics import REG_A0, FP_LOAD_INFO, FP_STORE_WIDTH, LOAD_INFO
 from isa.instructions import FP_FORMS
 # Registros no arquitectonicos para guardar los datos entre etapas
 
@@ -99,7 +100,9 @@ class Pipeline(Processor):
 
             if self.idex:
                 instr = self.idex.instr
-                result_ex = stage.execute(instr, self.idex.ops, self.idex.pc)
+                # con adelantamiento, se corrigen los operandos antes de ejecutar
+                ops_ex = self.forward_operands(instr, self.idex.ops) if self.forwarding else self.idex.ops
+                result_ex = stage.execute(instr, ops_ex, self.idex.pc)
                 self.active_modules.update(modules_used(instr) & {"alu", "fpu", "branch"})
                 if result_ex.halt:
                     jump = self.halt_address
@@ -115,8 +118,12 @@ class Pipeline(Processor):
                 instr, ops = stage.decode_operands(self.ifid.word, self.regs, self.fregs)
                 self.active_modules.update(modules_used(instr) & {"control", "regfile", "fregfile", "immgen"})
                 sources = self.register_read(instr)
-                for producer in (new_exmem, self.exmem):
+                # con adelantamiento solo se espera a un lw en EX
+                producers = (new_exmem,) if self.forwarding else (new_exmem, self.exmem)
+                for producer in producers:
                     if producer is None:
+                        continue
+                    if self.forwarding and not self.is_load(producer.instr):
                         continue
                     register = self.register_write(producer.instr, producer.result.dest)
                     if register in sources:
@@ -172,7 +179,7 @@ class Pipeline(Processor):
             lst.append(("x",instr.rs1))
             lst.append(("x",instr.rs2))
         return lst
-    
+
     def register_write(self,instr,dest):
         if(dest == "x"):
             return None if instr.rd == 0 else ("x",instr.rd)
@@ -180,3 +187,19 @@ class Pipeline(Processor):
             return ("f",instr.rd)
         else:
             return None
+
+    def is_load(self, instr):
+        return instr.name in LOAD_INFO or instr.name in FP_LOAD_INFO
+
+    def forward_operands(self, instr, ops):
+        # lo que escriben MEM y WB reemplaza lo que leyo ID
+        sources = self.register_read(instr)
+        pending = [p for p in (self.memwb, self.exmem) if p is not None]
+        if not any(self.register_write(p.instr, p.result.dest) in sources for p in pending):
+            return ops
+        # copia de los registros con lo que viene en camino (el mas nuevo al final)
+        regs, fregs = deepcopy(self.regs), deepcopy(self.fregs)
+        for p in pending:
+            stage.write_back(p.instr, p.result, regs, fregs)
+        # se releen los operandos de esa copia
+        return stage.decode_operands(instr.word, regs, fregs)[1]
