@@ -5,6 +5,7 @@ from core.memory import MemoryAccessError, DEFAULT_SIZE
 from cpu import stages as stage            # Operands, Result y las funciones de cada etapa
 from cpu.base import ExecutionError, Processor
 from cpu.control import modules_used
+from cpu.latencias import SEGMENTADO_ADELANTAMIENTO_NS, SEGMENTADO_STALLS_NS
 from isa.decoder import DecodeError, decode, Instruction
 from isa.disasm import format_instruction  # para escribir la instruccion en stages()
 from cpu.semantics import REG_A0, FP_LOAD_INFO, FP_STORE_WIDTH, LOAD_INFO
@@ -42,7 +43,12 @@ class Pipeline(Processor):
     def __init__(self, program, forwarding=False, memory_size=DEFAULT_SIZE):
         self.forwarding = forwarding
         super().__init__(program, memory_size)
-        self.name = "segmentado con adelantamiento" if forwarding else "segmentado con stalls"
+        if forwarding:
+            self.name = "segmentado con adelantamiento"
+            self.cycle_time_ns = SEGMENTADO_ADELANTAMIENTO_NS
+        else:
+            self.name = "segmentado con stalls"
+            self.cycle_time_ns = SEGMENTADO_STALLS_NS
 
     def reset(self):
         super().reset()
@@ -151,7 +157,7 @@ class Pipeline(Processor):
             return
 
         self.cycle += 1
-        self.time_ns += self.cycle_time_ns
+        self.time_ns = self.cycle * self.cycle_time_ns
         self.ifid, self.idex, self.exmem, self.memwb = new_ifid, new_idex, new_exmem, new_memwb
         if self.pc >= self.halt_address and not any((self.ifid, self.idex, self.exmem, self.memwb)) and not self.halted:
             self.stop(exit_code=self.regs.read(REG_A0))
