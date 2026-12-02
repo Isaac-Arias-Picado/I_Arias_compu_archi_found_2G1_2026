@@ -515,4 +515,114 @@ instrucciones consecutivas agrega 2, una con una instrucción en medio agrega 1,
 agrega 2. Con \texttt{pipeline\_raw}, de cuatro instrucciones, el resultado fue de 10 ciclos, que coincide con
 $4 + 4 + 2$. Se agregaron pruebas para estos casos y el conjunto completo llegó a 81 pruebas que pasan.
 
+\entrada{29 de noviembre de 2026}{Jose Andrés Chavarría Gamboa}
+
+\paragraph{Tareas realizadas.}
+Se terminó el procesador segmentado con adelantamiento, se asignaron tiempos de ciclo realistas a
+los cuatro procesadores a partir de una tabla de latencias con referencias, y todo se integró a
+\texttt{development} mediante los pull requests \#4 y \#5. Antes de empezar se incorporó a la rama
+del segmentado el trabajo de la interfaz de Isac, y las pruebas siguieron pasando.
+
+\paragraph{Una sola clase para las dos variantes.}
+El segmentado con detenciones y el segmentado con adelantamiento comparten el mismo código y se
+distinguen por una bandera al crear el procesador. Con la bandera apagada se comporta como lo
+descrito el 28 de noviembre. Con la bandera encendida se aplica lo que sigue.
+
+\paragraph{Adelantamiento.}
+En lugar de esperar a que una instrucción escriba su resultado en el banco de registros, el valor
+se toma directamente de la etapa donde ya existe. Cuando una instrucción llega a EX, se revisa si
+la instrucción que está en MEM o en WB escribe un registro que ella lee. Si es así, los
+operandos que se leyeron en ID se reemplazan por los que quedarían si esas escrituras ya se
+hubieran hecho, y si las dos instrucciones escriben el mismo registro gana la más reciente, que es
+la de MEM. Si ninguna escribe un registro que se lea, los operandos se dejan tal como salieron de
+ID. Esto funciona igual para registros enteros y de punto flotante, y para el dato que se guarda
+en un \texttt{sw} o un \texttt{fsw}.
+
+\paragraph{Detención por carga-uso.}
+El adelantamiento no resuelve el caso en que la instrucción de adelante es una carga, porque el
+dato recién existe al terminar MEM y la siguiente instrucción lo necesita al empezar EX. Ese es el
+único riesgo que sigue deteniendo el pipeline, y cuesta un solo ciclo. Con esto, el número de
+ciclos de un programa pasa a ser
+
+\begin{equation*}
+  ciclos = N + 4 + cargas\text{-}uso + 2 \cdot saltos\ tomados
+\end{equation*}
+
+Los riesgos de control no cambian, porque el salto se sigue resolviendo en EX y cuesta dos ciclos
+cuando se toma.
+
+\paragraph{Resultados.}
+El resultado de cada programa es el mismo que el del uniciclo y el de la variante con detenciones.
+Se comprobó además que el adelantamiento nunca usa más ciclos que las detenciones. Algunos casos
+medidos, de detenciones contra adelantamiento, son 10 y 8 ciclos en un programa con dependencias
+consecutivas, 28 y 20 en un ciclo con saltos y 1170 y 745 en uno de los programas generados con
+clang. En un programa con una carga seguida de su uso se pasa de 15 a 13 ciclos, y la detención de
+un ciclo que queda es la de carga-uso. Se agregaron pruebas para estos casos y el conjunto llegó a
+86 pruebas que pasan.
+
+\paragraph{Tiempos de ciclo.}
+Los valores de 0.75 ns para el uniciclo y 0.375 ns para el multiciclo no tenían una justificación,
+y el segmentado no tenía ninguno propio. Se armó una tabla de retardos de los elementos de
+hardware tomada del material de CS 61C de la Universidad de California en Berkeley, que usa la
+fórmula
+
+\begin{equation*}
+  t_{ciclo} \geq t_{clk\text{-}a\text{-}q} + t_{\text{camino combinacional más largo}} + t_{setup}
+\end{equation*}
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}Xr@{}}
+    \toprule
+    Elemento & Retardo (ps) \\
+    \midrule
+    Registro, salida después del flanco & 30 \\
+    Registro, tiempo de preparación & 20 \\
+    Multiplexor de 2 entradas & 25 \\
+    ALU & 200 \\
+    Lectura de memoria (instrucciones o datos) & 250 \\
+    Lectura del banco de registros & 100 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Retardos de los elementos de hardware}
+\end{table}
+
+El uniciclo suma todo el camino de una carga en un solo ciclo. En el multiciclo y el segmentado el
+ciclo lo marca la etapa más lenta, y cada etapa incluye el registro de salida y su tiempo de
+preparación, lo que da 300 ps para IF, 150 para ID, 275 para EX, 300 para MEM y 75 para WB. Con
+adelantamiento, la ALU recibe sus operandos por un multiplexor de tres entradas, que se modela
+como dos multiplexores de dos entradas, y la etapa EX sube a 325 ps. Es la etapa más lenta de esa
+variante, así que su ciclo es más largo que el de la variante con detenciones, tal como pide el
+enunciado.
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}Xr@{}}
+    \toprule
+    Procesador & Ciclo (ns) \\
+    \midrule
+    Uniciclo & 0.900 \\
+    Multiciclo & 0.300 \\
+    Segmentado con detenciones & 0.300 \\
+    Segmentado con adelantamiento & 0.325 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Tiempo de ciclo de cada procesador}
+\end{table}
+
+Los valores quedaron en un solo módulo que leen los cuatro procesadores, y reemplazan los
+anteriores del uniciclo y el multiciclo. El tiempo total se calcula como ciclos por tiempo de
+ciclo, en vez de sumarlo ciclo a ciclo, para evitar errores de redondeo. La tabla de la
+demostración de la interfaz se actualizó con los mismos valores. Aunque el ciclo con adelantamiento
+es más largo, el adelantamiento sigue ganando en tiempo total, porque ahorra más ciclos de los que
+cuesta. Por ejemplo, el programa de clang mencionado antes tarda 351.0 ns con detenciones y
+242.1 ns con adelantamiento. Se agregaron tres pruebas que revisan que el tiempo sea ciclos por
+tiempo de ciclo, que el orden de los ciclos sea el esperado y que el adelantamiento siga siendo
+más rápido, con lo que el conjunto completo llegó a 89 pruebas que pasan.
+
+\paragraph{Integración.}
+El segmentado con adelantamiento se fusionó a \texttt{development} con el pull request \#4. Los
+tiempos de ciclo se hicieron en una rama nueva a partir de \texttt{development}, y se fusionaron
+con el pull request \#5.
+
 \end{document}
