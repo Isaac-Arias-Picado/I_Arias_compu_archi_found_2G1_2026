@@ -38,7 +38,7 @@ export async function serveMotor(req, res) {
   function reply(status, data) { res.writeHead(status).end(JSON.stringify(data)); }
   if (req.method !== 'POST') return reply(405,{error:'Se requiere POST.'});
   if (!req.headers['content-type']?.startsWith('application/json') ||
-      (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host)) return reply(403,{error:'Solicitud no permitida.'});
+      (req.headers.origin && !['http://', 'https://'].some(scheme => req.headers.origin === scheme + req.headers.host))) return reply(403,{error:'Solicitud no permitida.'});
   let size = 0;
   const chunks = [];
   for await (const part of req) {

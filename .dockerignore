@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!core/
+!core/**
+!cpu/
+!cpu/**
+!isa/
+!isa/**
+!interfaz/
+!interfaz/**
+!tests/
+!tests/**
+**/__pycache__/
+**/node_modules/
