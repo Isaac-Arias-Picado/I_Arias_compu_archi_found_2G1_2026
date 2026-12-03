@@ -1,6 +1,6 @@
 # Interfaz del simulador RISC-V
 
-Aplicación local para ensamblar y ejecutar programas RISC-V en los motores Python uniciclo, multiciclo y segmentado con esperas.
+Aplicación local para ensamblar y ejecutar programas RISC-V en los motores Python uniciclo, multiciclo, segmentado con esperas y segmentado con adelantamiento.
 
 ## Iniciar
 
@@ -20,13 +20,15 @@ $env:PORT = "4174"
 npm start
 ```
 
+El botón **Modo oscuro** de la barra superior cambia entre el fondo azul profundo y el tema claro. La aplicación recuerda la elección en este navegador.
+
 ## Ejecutar programas
 
-El inicio y el selector de programas ensamblan automáticamente el ejemplo elegido. El catálogo incluye suma y memoria, lógica y desplazamientos, saltos y multiplicación/división. También se pueden cargar archivos locales. Cada clic en **Un ciclo** avanza el motor Python. **Inspector** muestra los registros y la memoria y **Historial** conserva las últimas diez ejecuciones completadas en este navegador.
+El inicio y el selector de programas ensamblan automáticamente el ejemplo elegido. El catálogo incluye suma y memoria, lógica y desplazamientos, saltos, multiplicación/división y **Atómicas y punto flotante**. Este último combina instrucciones comprimidas de 16 bits con instrucciones de 32 bits. Usa `lr.w` y `sc.w` para guardar 7 en la dirección 128 y la FPU para devolver 14 en `a0`. Al avanzar por ciclos, el diagrama resalta el generador de inmediatos (ImmGen), el banco de registros flotantes (Regs. FP) y la FPU cuando el motor los utiliza. También se pueden cargar archivos locales. Cada clic en **Un ciclo** avanza el motor Python. **Inspector** muestra los registros y la memoria y **Historial** conserva las últimas diez ejecuciones individuales y las últimas diez comparaciones A/B completadas en este navegador.
 
-En **Segmentado con esperas**, cada paso muestra la actividad del ciclo completado en IF, ID, EX, MEM y WB. **Pausar en riesgo** permite detener la reproducción o la ejecución completa al encontrar una dependencia de datos o una redirección de control. Una palabra especulativa que aún no tiene una instrucción válida se presenta en hexadecimal.
+En los dos procesadores segmentados, cada paso muestra la actividad del ciclo completado en IF, ID, EX, MEM y WB. **Pausar en riesgo** permite detener la reproducción o la ejecución completa al encontrar una dependencia de datos o una redirección de control. Una palabra especulativa que aún no tiene una instrucción válida se presenta en hexadecimal.
 
-En **Comparar**, el modo Python abre el mismo programa en uniciclo y segmentado con esperas. Se puede cambiar cualquiera de los programas o modelos. El adelantamiento sigue disponible únicamente en las trazas de demostración.
+En **Comparar**, el modo Python abre el mismo programa en los dos segmentados. Podés cambiar el programa y el modelo de cada lado, reproducirlos al mismo ritmo y detener ambos en el ciclo del primer evento seleccionado. Al adelantar un dato se indica su registro, la etapa de origen y la instrucción que lo consume en EX. El inspector permite consultar registros, código y memoria de A o B.
 
 La ejecución requiere Python 3 compatible con el simulador. Node invoca `python` en Windows y `python3` en otros sistemas. Se puede indicar la ruta del ejecutable mediante `ARQUILAB_PYTHON` antes de iniciar Node o guardarla en `configuracion/python.txt` en la raíz del repositorio (configuración local ignorada por Git).
 

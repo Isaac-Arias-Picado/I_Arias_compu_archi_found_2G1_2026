@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from isa import instructions as ins
+from isa import compressed, instructions as ins
 
 MASK32 = 0xFFFFFFFF
 
@@ -20,6 +20,7 @@ class Instruction:
     word: int = 0
     rs3: int = 0
     rm: int = 0
+    size: int = 4
 
 
 def sign_extend(value, bits):
@@ -61,6 +62,14 @@ def imm_j(w):
 
 def decode(word):
     word &= MASK32
+    if word & 3 != 3:
+        try:
+            _, form, fields, imm = compressed.unpack(word & 0xffff)
+        except ValueError as error:
+            raise DecodeError(str(error)) from None
+        rd, rs1, rs2 = (fields.get(reg, reg) for reg in form.registers)
+        return Instruction(form.operation, form.fmt, rd, rs1, rs2,
+                           imm << 12 if form.fmt == "U" else imm, word & 0xffff, size=2)
     opcode = word & 0x7F
     rd = (word >> 7) & 0x1F
     f3 = (word >> 12) & 0x7
@@ -71,6 +80,10 @@ def decode(word):
     def make(name, fmt, **fields):
         return Instruction(name, fmt, word=word, **fields)
 
+    if opcode == 0x2f and f3 == 2:
+        name = ins.AMO_BY_FUNCT5.get(word >> 27)
+        if name and (name != "lr.w" or rs2 == 0):
+            return make(name, "A", rd=rd, rs1=rs1, rs2=rs2)
     if opcode == ins.OP_LUI:
         return make("lui", "U", rd=rd, imm=imm_u(word))
     if opcode == ins.OP_AUIPC:

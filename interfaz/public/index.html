@@ -1,13 +1,19 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#102f31">
+  <meta name="theme-color" content="#0b162a">
   <title>ArquiLab · Simulador RISC-V</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2308776b'/%3E%3Cpath d='M8 23l8-15 8 15m-12-5h8' fill='none' stroke='white' stroke-width='2.5'/%3E%3C/svg%3E">
+  <script>
+    try {
+      if (localStorage.getItem('arquilab:tema') === 'light') document.documentElement.dataset.theme = 'light';
+    } catch {}
+  </script>
   <link rel="stylesheet" href="./app.css">
   <link rel="stylesheet" href="./views.css">
+  <link rel="stylesheet" href="./theme.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -21,6 +27,7 @@
         <button type="button" data-page="history"><i data-icon="history"></i>Historial</button>
       </nav>
       <span class="demo-label"><span></span>Ejecución en Python</span>
+      <button type="button" class="control-btn theme-toggle" id="theme-toggle" aria-pressed="true">Modo oscuro</button>
     </div>
   </header>
   <main class="shell" id="workspace">
@@ -47,10 +54,10 @@
             <select id="speed"><option value="1500">1,5 s</option><option value="1000" selected>1 s</option><option value="500">0,5 s</option><option value="250">0,25 s</option></select>
           </label>
           <label class="control-group"><span class="field-label">Microarquitectura</span>
-            <select id="model"><option value="single">Uniciclo</option><option value="multi">Multiciclo</option><option value="stall">Segmentado con esperas</option><option disabled>Segmentado con adelantamiento · pendiente</option></select>
+            <select id="model"><option value="single">Uniciclo</option><option value="multi">Multiciclo</option><option value="stall">Segmentado con esperas</option><option value="forward">Segmentado con adelantamiento</option></select>
           </label>
           <label id="risk-field" class="control-group" hidden><span class="field-label">Pausar en riesgo</span>
-            <select id="risk-filter"><option value="off">Desactivado</option><option value="data">De datos</option><option value="control">De control</option><option value="any">Cualquier riesgo</option></select>
+            <select id="risk-filter"><option value="off">Desactivado</option><option value="data">De datos</option><option value="control">De control</option><option value="forward">Adelantamiento</option><option value="any">Cualquier riesgo</option></select>
           </label>
         </div>
         <div class="transport" aria-label="Ejecución">
@@ -75,12 +82,15 @@
       <div class="toolbar">
         <label class="control-group">Comparación<select id="pair-mode"><option value="live">Programas · simulador Python</option><option value="demo">Arquitecturas · demostración</option></select></label>
         <div id="pair-options" class="toolbar-fields"></div>
-        <div class="transport"><button class="control-btn" id="pair-reset">Reiniciar</button><button class="control-btn solid" id="pair-step">Un ciclo</button><button class="control-btn" id="pair-run">Completar</button></div>
+        <label class="control-group">Ritmo por ciclo<select id="pair-speed"></select></label>
+        <label class="control-group" id="pair-risk-field">Pausar en riesgo<select id="pair-risk"></select></label>
+        <div class="transport"><button class="control-btn" id="pair-reset">Reiniciar</button><button class="control-btn solid" id="pair-step">Un ciclo</button><button class="control-btn" id="pair-play">Reproducir</button><button class="control-btn" id="pair-run">Completar</button></div>
       </div>
       <p id="pair-status" role="status"></p><div id="pair-body" class="bench-body"></div><div id="pair-metrics" class="bench-body"></div>
+      <details id="pair-inspector"><summary>Inspector de la comparación</summary><label class="control-group">Inspeccionar<select id="pair-side"><option value="0">Procesador A</option><option value="1">Procesador B</option></select></label><div id="pair-inspection"></div></details>
     </section>
     <section id="history-page" hidden aria-labelledby="history-title">
-      <div class="history-heading"><h1 id="history-title">Historial de ejecuciones</h1><p>Las últimas diez ejecuciones completadas en este navegador.</p></div>
+      <div class="history-heading"><h1 id="history-title">Historial de ejecuciones</h1><p>Las últimas diez comparaciones y las últimas diez ejecuciones individuales completadas en este navegador.</p></div>
       <div id="history-body"></div>
     </section>
   </main>

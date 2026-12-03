@@ -1,8 +1,21 @@
 import { PROGRAMS, LIVE_MODELS, verifyProcessor } from './programs.js';
-import { openPair } from './pair.js';
+import { openPair, pausePair } from './pair.js';
 import { renderHistory, renderLive } from './views.js';
 
 const byId = id => document.getElementById(id);
+const themeToggle = byId('theme-toggle');
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeToggle.setAttribute('aria-pressed', String(theme === 'dark'));
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#0b162a' : '#f2f5f3';
+}
+setTheme(document.documentElement.dataset.theme);
+themeToggle.onclick = () => {
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  setTheme(theme);
+  try { localStorage.setItem('arquilab:tema', theme); } catch {}
+};
+
 const bench = byId('bench-body');
 const dialog = byId('program-dialog');
 const historyKey = 'arquilab:ejecuciones:v1';
@@ -36,7 +49,9 @@ let timer = null;
 let state = 'ready';
 let view = 'compare';
 let inspectorTab = 'regs';
-let history = readHistory();
+const pairKey = 'arquilab:comparaciones:v1';
+let history = readHistory(historyKey, 1);
+let pairs = readHistory(pairKey, 2);
 let historyPersisted = true;
 let frame = null;
 let session = null;
@@ -65,7 +80,7 @@ async function motor(action) {
     }
     state = frame.halted ? 'done' : timer !== null ? 'running' : 'paused';
     const filter = byId('risk-filter').value;
-    if (!frame.halted && frame.hazards.some(event => filter === 'any' || filter === event.kind)) {
+    if (!frame.halted && frame.hazards.some(event => filter === 'any' || filter === event.kind || filter === event.resolution)) {
       stopTimer();
       state = 'hazard';
     }
@@ -82,13 +97,13 @@ async function motor(action) {
   }
 }
 
-function readHistory() {
+function readHistory(key, sides) {
   try {
-    const entries = JSON.parse(localStorage.getItem(historyKey) || '[]');
+    const entries = JSON.parse(localStorage.getItem(key) || '[]');
     if (!Array.isArray(entries)) return [];
     return entries.filter(entry => entry && typeof entry.title === 'string'
-      && Array.isArray(entry.modelIds) && entry.modelIds.length === 1
-      && Array.isArray(entry.frames) && entry.frames.length === 1
+      && Array.isArray(entry.modelIds) && entry.modelIds.length === sides
+      && Array.isArray(entry.frames) && entry.frames.length === sides
       && entry.frames.every(f => f && [f.cycle, f.time_ns, f.instructions].every(Number.isFinite))).slice(0, 10);
   } catch {
     return [];
@@ -123,6 +138,19 @@ function saveRun(frames) {
   }
 }
 
+function drawHistory() {
+  byId('history-body').innerHTML = '<h2>Comparaciones A/B</h2>' + renderHistory({models:LIVE_MODELS, entries:pairs})
+    + '<h2>Ejecuciones individuales</h2>' + renderHistory({models:LIVE_MODELS, entries:history});
+}
+
+function savePair(programs, ids, results) {
+  const title = programs[0] === programs[1] ? programs[0].title : programs.map((p,i) => 'AB'[i] + ' · ' + p.title).join(' / ');
+  pairs = [{at:new Date().toISOString(), title, modelIds:[...ids],
+    frames:results.map(({cycle, time_ns, instructions}) => ({cycle,time_ns,instructions}))}, ...pairs].slice(0,10);
+  if (!byId('history-page').hidden) drawHistory();
+  try { localStorage.setItem(pairKey, JSON.stringify(pairs)); return true; } catch { return false; }
+}
+
 function startPlayback() {
   stopTimer();
   timer = window.setInterval(() => {
@@ -142,7 +170,7 @@ function updateControls() {
   byId('assemble').disabled = busy || !program.source.trim();
   byId('choose-program').disabled = busy;
   byId('model').disabled = busy;
-  byId('risk-field').hidden = byId('model').value !== 'stall';
+  byId('risk-field').hidden = !['stall','forward'].includes(byId('model').value);
   byId('risk-filter').disabled = busy;
   const playing = timer !== null;
   byId('play').innerHTML = icon(playing ? 'pause' : 'play') + '<span>' + (playing ? 'Pausar' : 'Reproducir') + '</span>';
@@ -229,13 +257,14 @@ function changePage(page) {
   byId('sim-page').hidden = page !== 'sim';
   byId('history-page').hidden = page !== 'history';
   byId('pair-page').hidden = page !== 'pair';
-  if (page === 'pair') openPair(program);
+  if (page === 'pair') openPair(program, savePair);
+  else pausePair();
   document.querySelector('.demo-label').hidden = page === 'pair';
   for (const button of document.querySelectorAll('[data-page]')) {
     if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
-  if (page === 'history') byId('history-body').innerHTML = renderHistory({models:LIVE_MODELS, entries:history});
+  if (page === 'history') drawHistory();
 }
 
 for (const button of document.querySelectorAll('[data-page]')) {

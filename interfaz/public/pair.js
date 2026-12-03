@@ -1,9 +1,9 @@
 import { PROGRAMS, LIVE_MODELS, verifyProcessor } from './programs.js';
 import { MODELS, PROGRAMS as DEMOS, getTrace } from './demo.js';
-import { renderComparison, renderMetrics } from './views.js';
+import { renderComparison, renderMetrics, renderLive } from './views.js';
 
 const el = id => document.getElementById('pair-' + id);
-const liveIds = ['single','stall'];
+const liveIds = ['stall','forward'];
 const sides = [0, 1];
 const sessions = [null, null];
 let programs = [...PROGRAMS];
@@ -14,6 +14,26 @@ let frames = [];
 let cycle = 0;
 let busy = false;
 let initialized = false;
+let playback = null;
+let onFinished;
+let inspectTab = 'regs';
+let memoryPage = 0;
+
+for (const [target, source] of [['speed','speed'], ['risk','risk-filter']]) {
+  el(target).replaceChildren(...Array.from(document.getElementById(source).options, option => option.cloneNode(true)));
+}
+export function pausePair() {
+  clearInterval(playback);
+  playback = null;
+  el('play').textContent = 'Reproducir';
+}
+
+function drawInspector() {
+  const side = Number(el('side').value);
+  if (!isLive() || !frames[side] || !el('inspector').open) return;
+  el('inspection').innerHTML = renderLive({frame:frames[side],program:choices[side],
+    view:'inspect',tab:inspectTab,page:memoryPage,model:liveIds[side]});
+}
 
 function isLive() { return el('mode').value === 'live'; }
 
@@ -54,9 +74,12 @@ function draw() {
     el('body').replaceChildren();
     el('metrics').replaceChildren();
   }
+  el('inspector').hidden = !isLive() || frames.length !== 2;
+  el('risk-field').hidden = !isLive() || !liveIds.some(id => id === 'stall' || id === 'forward');
+  drawInspector();
   const done = frames.length !== 2 || frames.every(f => f.halted);
   for (const control of el('page').querySelectorAll('select,button')) control.disabled = busy;
-  el('run').disabled = el('step').disabled = busy || done;
+  el('play').disabled = el('run').disabled = el('step').disabled = busy || done;
 }
 
 async function liveFrame(i,action) {
@@ -65,7 +88,12 @@ async function liveFrame(i,action) {
     body:JSON.stringify({action, session:sessions[i], model:liveIds[i], source:action === 'assemble' ? choices[i].source : undefined})});
   const data = await response.json();
   if (!response.ok) throw Error('Procesador ' + 'AB'[i] + ': ' + (data.error || 'Error del motor'));
+  return unpack(i, data);
+}
+
+function unpack(i, data) {
   verifyProcessor(liveIds[i], data.frame);
+  data.frame.memory = Uint8Array.from(atob(data.frame.memory), c => c.charCodeAt(0));
   sessions[i] = data.session;
   const aliases = {regfile:'regs',writeback:'wb'};
   data.frame.active_modules = data.frame.active_modules.map(name => aliases[name] || name);
@@ -74,10 +102,19 @@ async function liveFrame(i,action) {
 
 async function execute(action) {
   if (busy) return;
+  if (action !== 'step') pausePair();
+  if (action === 'assemble') { memoryPage = 0; inspectTab = 'regs'; }
   busy = true;
   draw();
   try {
-    if (isLive()) {
+    const filter = el('risk-field').hidden ? 'off' : el('risk').value;
+    if (isLive() && action === 'run') {
+      const response = await fetch('/api/uniciclo', {method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'run_pair',sessions,stop_on:filter})});
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || 'No se pudo completar la comparación.');
+      frames = data.results.map((item, i) => unpack(i, item));
+    } else if (isLive()) {
       const results = await Promise.allSettled(sides.map(i => liveFrame(i,action)));
       const failure = results.find(r => r.status === 'rejected');
       if (failure) throw failure.reason;
@@ -89,7 +126,18 @@ async function execute(action) {
       frames = traces.map(t => t[Math.min(cycle,t.length - 1)]);
     }
     el('status').textContent = isLive() ? 'Dos instancias independientes del simulador en Python.' : 'Demostración con trazas precalculadas del mismo programa.';
+    if (frames.every(frame => frame.halted)) {
+      pausePair();
+      if (isLive() && frames.every(frame => !frame.fault)) {
+        const persisted = onFinished(choices, liveIds, frames);
+        el('status').textContent = persisted ? 'Comparación guardada en el historial.' : 'Comparación guardada en esta sesión.';
+      }
+    } else if (isLive() && frames.some(frame => !frame.halted && frame.hazards.some(e => filter === 'any' || filter === e.kind || filter === e.resolution))) {
+      pausePair();
+      el('status').textContent = 'Pausa por riesgo. Podés inspeccionar ambos procesadores.';
+    }
   } catch (err) {
+    pausePair();
     frames = [];
     el('status').textContent = err.message + ' · Usá Reiniciar para volver a ensamblar.';
   } finally { busy = false; draw(); }
@@ -101,11 +149,31 @@ el('body').addEventListener('change', e => {
   void execute('assemble');
 });
 el('mode').onchange = () => { frames = []; updateOptions(); void execute('assemble'); };
-el('step').onclick = () => execute('step');
+el('step').onclick = () => { pausePair(); void execute('step'); };
+function play() {
+  playback = setInterval(() => execute('step'), Number(el('speed').value));
+  el('play').textContent = 'Pausar';
+}
+el('play').onclick = () => playback === null ? play() : pausePair();
+el('speed').onchange = () => { if (playback !== null) { pausePair(); play(); } };
+el('inspector').ontoggle = drawInspector;
+el('side').onchange = () => { inspectTab = 'regs'; memoryPage = 0; drawInspector(); };
+el('inspection').onclick = event => {
+  const button = event.target.closest('[data-inspect-tab]');
+  if (button) { inspectTab = button.dataset.inspectTab; drawInspector(); }
+};
+el('inspection').onchange = event => {
+  if (event.target.matches('[data-memory-page]')) {
+    const pages = Math.ceil(frames[Number(el('side').value)].memory.length / 128);
+    memoryPage = Math.min(pages - 1, Math.max(0, (parseInt(event.target.value,10) || 1) - 1));
+    drawInspector();
+  }
+};
 el('run').onclick = () => execute('run');
 el('reset').onclick = () => execute('assemble');
 
-export function openPair(current) {
+export function openPair(current, finished) {
+  onFinished = finished;
   if (!programs.includes(current)) programs.push(current);
   if (!initialized) {
     initialized = true;

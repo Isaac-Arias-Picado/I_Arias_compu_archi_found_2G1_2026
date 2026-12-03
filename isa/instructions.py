@@ -1,5 +1,12 @@
 from dataclasses import dataclass
 
+AMO_FUNCT5 = {
+    "lr.w": 2, "sc.w": 3, "amoswap.w": 1, "amoadd.w": 0, "amoxor.w": 4,
+    "amoand.w": 12, "amoor.w": 8, "amomin.w": 16, "amomax.w": 20,
+    "amominu.w": 24, "amomaxu.w": 28,
+}
+AMO_BY_FUNCT5 = {value: name for name, value in AMO_FUNCT5.items()}
+
 OP_LUI = 0b0110111
 OP_AUIPC = 0b0010111
 OP_JAL = 0b1101111

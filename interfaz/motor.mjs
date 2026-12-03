@@ -55,7 +55,7 @@ export async function serveMotor(req, res) {
       return reply(422, {error: error.message});
     }
   }
-  if (!['assemble','step','run','reset'].includes(data?.action) ||
+  if (!['assemble','step','run','reset','run_pair'].includes(data?.action) ||
       (data.action === 'assemble' && typeof data.source !== 'string')) return reply(400,{error:'Operación inválida.'});
   try {
     const result = await requestFrame(data);
