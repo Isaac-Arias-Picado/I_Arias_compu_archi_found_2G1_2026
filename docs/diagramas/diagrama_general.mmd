@@ -1,0 +1,51 @@
+flowchart TB
+    U([Usuario<br/>elige procesador y programa,<br/>controla la ejecución])
+    GUI[Interfaz gráfica en el navegador<br/>carga del programa, control de ejecución]
+    SRV[Servidor local Node.js<br/>recibe las peticiones y atiende al motor]
+    CC[Compilador<br/>C a ensamblador RV32GC]
+    AS[Ensamblador y decodificador<br/>texto a memoria del programa]
+    AD[Adaptador del motor Python<br/>sesiones y modelo elegido]
+
+    subgraph CPU[Procesadores]
+        UNI[Uniciclo<br/>0,900 ns]
+        MUL[Multiciclo<br/>0,300 ns]
+        STA[Segmentado<br/>con stalls<br/>0,300 ns]
+        FWD[Segmentado<br/>con adelantamiento<br/>0,325 ns]
+    end
+
+    ET[Etapas comunes de la instrucción<br/>lectura, decodificación, ejecución,<br/>acceso a memoria y escritura en registro]
+
+    subgraph HW[Módulos de hardware]
+        M1[PC<br/>Mem. de instrucciones<br/>Control]
+        M2[Banco de registros<br/>Generador de inmediatos<br/>ALU y FPU]
+        M3[Mem. de datos<br/>Saltos<br/>Escritura en registro]
+        M4[Unidad de riesgos<br/>Adelantamiento<br/>solo en los segmentados]
+    end
+
+    EST[Estado de cada ciclo<br/>ciclo, tiempo, PC, registros, memoria,<br/>etapas, módulos activos y riesgos]
+    VIS[Visualización en la interfaz<br/>diagrama de módulos, etapas, registros,<br/>memoria, métricas e historial]
+
+    U --> GUI
+    GUI -->|programa, modelo y ciclos| SRV
+    SRV -->|archivo .c| CC
+    CC -->|ensamblador| AS
+    SRV -->|archivo .s| AS
+    SRV --> AD
+    AS -->|programa en memoria| AD
+    AD --> UNI
+    AD --> MUL
+    AD --> STA
+    AD --> FWD
+    UNI --> ET
+    MUL --> ET
+    STA --> ET
+    FWD --> ET
+    ET --> M1
+    ET --> M2
+    ET --> M3
+    ET --> M4
+    M1 -.-> EST
+    M2 -.-> EST
+    M3 -.-> EST
+    M4 -.-> EST
+    EST -.->|respuesta| VIS
