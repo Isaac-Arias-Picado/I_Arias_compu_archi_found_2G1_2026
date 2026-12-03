@@ -1,0 +1,700 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{lmodern}
+
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0.3em}
+\renewcommand{\arraystretch}{1.15}
+
+% Entrada de bitácora: #1 = fecha, #2 = integrante(s)
+\newcommand{\entrada}[2]{%
+  \subsection{#1}
+  \noindent\textbf{Integrante(s):} #2\par\medskip}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{1cm}
+  {\large Instituto Tecnológico de Costa Rica\par}
+  {\large Escuela de Ingeniería en Computadores\par}
+  \vspace{1.5cm}
+  {\large CE-1107 Fundamentos de Arquitectura de Computadores\par}
+  \vspace{2.5cm}
+  {\Huge\bfseries Bitácora\par}
+  \vspace{0.8cm}
+  {\Large Proyecto Grupal 2: Simulación de procesadores básicos\par}
+  \vspace{2.5cm}
+  {\large Profesor: Luis Chavarría Zamora\par}
+  \vspace{2cm}
+  {\large Integrantes:\par}
+  \vspace{0.3cm}
+  Isaac Andrés Arias Picado\par
+  Byron Josué Bolaños Porras\par
+  Jose Andrés Chavarría Gamboa\par
+  Isac Marín Sirias\par
+  \vfill
+  {\large II Semestre 2026\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Herramientas de automatización utilizadas}
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    Herramienta & Uso en el proyecto \\
+    \midrule
+    Python 3 y \texttt{unittest} & Implementación del simulador y de sus pruebas automáticas. \\
+    GodBolt (RISC-V rv32gc clang) & Generación del ensamblador de los programas de prueba en C. \\
+    Git y GitHub & Control de versiones, ramas por tarea e integración mediante pull requests. \\
+    Visual Studio Code & Edición del código y de la documentación. \\
+    Node.js & Servidor local y pruebas de la interfaz web. \\
+    Mermaid & Diagrama general del sistema. \\
+    Overleaf y \LaTeX{} & Redacción de la bitácora. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Herramientas usadas hasta la fecha}
+\end{table}
+
+\section{Entradas}
+
+\entrada{3 de noviembre de 2026}{Isaac Andrés Arias Picado}
+
+\paragraph{Tareas realizadas.}
+Se creó el repositorio privado del proyecto con un primer archivo de descripción. En él se
+reunieron los datos generales (fecha de asignación, fecha de entrega, acceso del profesor y
+lenguaje principal), la lista de integrantes y los objetivos del sistema.
+
+\paragraph{Procedimiento y decisiones.}
+Se decidió desarrollar el simulador en Python, con cuatro procesadores RISC-V RV32GC: uniciclo,
+multiciclo, segmentado con stalls y segmentado con adelantamiento. El sistema debe poder correr
+dos de ellos a la vez y mostrar las cinco etapas, los riesgos y las métricas de cada ejecución.
+Además se planteó una arquitectura general por capas, que va desde la interfaz gráfica hasta los
+módulos del procesador.
+
+\entrada{18 de noviembre de 2026}{Isaac Andrés Arias Picado}
+
+\paragraph{Tareas realizadas.}
+Se implementó el núcleo del simulador y el procesador uniciclo, junto con las extensiones de punto
+flotante y las pruebas. Cada parte se trabajó en su propia rama y el núcleo, el uniciclo y las extensiones F y D se
+integraron a \texttt{development} mediante fusiones. También se corrigió el archivo \texttt{.gitignore} para no subir la caché de
+Python.
+
+\paragraph{Memoria y registros.}
+La memoria es de 64 KiB por defecto, guarda los datos en formato little-endian y valida cada
+acceso. Un acceso es válido solo si cabe dentro de la memoria y está alineado a su ancho.
+
+\begin{equation*}
+  0 \le dir \;\wedge\; dir + ancho \le tama\tilde{n}o \;\wedge\; (dir \bmod ancho) = 0
+\end{equation*}
+
+Si no se cumple, se lanza un error de acceso en lugar de leer o escribir. El banco de registros
+tiene 32 registros de 32 bits y descarta las escrituras al registro \texttt{x0}, que siempre vale
+cero. Los registros se pueden nombrar por su nombre ABI (\texttt{a0}, \texttt{sp}, \texttt{ra},
+etc.) o como \texttt{x0} a \texttt{x31}.
+
+\paragraph{ALU.}
+Implementa las operaciones enteras de RV32I y la multiplicación y división de la extensión M. En
+la división se siguieron los casos especiales que define la especificación de RISC-V, que no
+generan excepciones.
+
+\begin{align*}
+  a \,/\, 0 &\Rightarrow 2^{32}-1 &
+  a \bmod 0 &\Rightarrow a \\
+  -2^{31} \,/\, (-1) &\Rightarrow -2^{31} &
+  -2^{31} \bmod (-1) &\Rightarrow 0
+\end{align*}
+
+\paragraph{Decodificador y ensamblador.}
+El decodificador convierte una palabra de 32 bits en una instrucción con su nombre, formato,
+registros e inmediato, y soporta RV32IM. El ensamblador recibe la salida de GodBolt (directivas,
+etiquetas, secciones de datos y pseudoinstrucciones) y la convierte en el programa que se carga
+en memoria. También hay un desensamblador, que se usa para mostrar el texto de cada instrucción.
+Al final del día se agregó la alineación natural de los datos, y el ensamblador pasó a tolerar la
+marca BOM al inicio de un archivo.
+
+\paragraph{Procesador base y uniciclo.}
+Se creó una clase base de procesador que define lo común a todos los modelos (reiniciar, avanzar
+un ciclo, ejecutar hasta terminar, detener y entregar una instantánea del estado). El uniciclo
+hereda de ella y ejecuta una instrucción completa por ciclo. Un módulo de control indica, para
+cada instrucción, qué módulos de hardware se usan, lo que sirve para mostrarlos en la interfaz.
+Todas las instrucciones usan siempre el contador de programa, la memoria de instrucciones y el
+control, y el resto depende del tipo.
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    Tipo de instrucción & Módulos adicionales activos \\
+    \midrule
+    Tipo R & banco de registros, ALU, escritura de resultado \\
+    Aritmética con inmediato & banco de registros, generador de inmediatos, ALU, escritura \\
+    Carga (\texttt{lw}, etc.) & banco de registros, inmediatos, ALU, memoria de datos, escritura \\
+    Almacenamiento (\texttt{sw}, etc.) & banco de registros, inmediatos, ALU, memoria de datos \\
+    Salto condicional & banco de registros, inmediatos, ALU, unidad de saltos \\
+    \texttt{lui} & inmediatos, escritura \\
+    \texttt{auipc} & inmediatos, ALU, escritura \\
+    \texttt{jal} & inmediatos, unidad de saltos, escritura \\
+    \texttt{jalr} & banco de registros, inmediatos, ALU, unidad de saltos, escritura \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Módulos activos por tipo de instrucción, además de PC, memoria de instrucciones y control}
+\end{table}
+
+\paragraph{Extensiones F y D.}
+Se agregó el banco de registros de punto flotante y una unidad de punto flotante para precisión
+simple y doble. También se extendieron el decodificador, el ensamblador y el desensamblador para
+reconocer estas instrucciones, y el uniciclo pasó a ejecutarlas.
+
+\paragraph{Verificación.}
+Se escribieron pruebas automáticas para el núcleo, el ensamblador, la unidad de punto flotante y
+el uniciclo. Además se generaron programas en C con clang para RV32GC en GodBolt y se usaron como
+pruebas completas: un programa con salida, otro con \texttt{float} y \texttt{double}, uno con
+funciones, punteros y variables globales, y uno con \texttt{switch}, recursión y un arreglo global.
+
+\entrada{20 de noviembre de 2026}{Isac Marín Sirias}
+
+\paragraph{Tareas realizadas.}
+Se implementó la primera versión de la interfaz web del simulador, en una rama aparte. Es una
+aplicación local que se sirve con Node.js y que no necesita instalar dependencias externas.
+
+\paragraph{Funcionamiento.}
+La pantalla compara dos modelos de procesador lado a lado. Permite elegir un programa de ejemplo y
+avanzar la comparación para ver los módulos activos, las etapas, los registros, la memoria y las
+métricas de cada uno. También guarda en el navegador el historial de las últimas diez comparaciones
+completadas, y se puede pausar al detectar un riesgo de datos. Además se puede cargar un archivo de
+ensamblador, aunque por ahora solo se muestra su contenido.
+
+\paragraph{Decisiones.}
+En esta etapa la interfaz no usa el simulador de Python, sino trazas de demostración con latencias
+ilustrativas. Así se pudo avanzar en el diseño visual sin depender de los procesadores. La conexión
+con Python queda para una etapa posterior. El archivo de trazas, el controlador de la reproducción y
+el dibujo de cada modelo se separaron en módulos distintos, y se agregaron pruebas automáticas
+para las trazas.
+
+\entrada{23 de noviembre de 2026}{Jose Andrés Chavarría Gamboa}
+
+\paragraph{Tareas realizadas.}
+Se revisó el repositorio con todas sus ramas y se comparó con el enunciado para repartir el trabajo
+pendiente. Se acordó que el procesador segmentado, en sus dos versiones, queda a cargo de Jose y
+el multiciclo a cargo de Byron. Como primer paso se separó el uniciclo en una función por etapa,
+y después se escribieron los programas de prueba del segmentado.
+
+\paragraph{Separación del uniciclo en etapas.}
+El uniciclo ejecutaba toda la instrucción de corrido dentro de un solo método. El multiciclo y el
+segmentado necesitan en cambio ejecutar cada etapa por separado, así que se movió esa lógica a un
+archivo común de etapas, para que los tres procesadores usen el mismo código y no se repita. Cada
+etapa es una función. Dos objetos transportan los datos entre ellas, uno con lo que lee la
+decodificación (\texttt{Operands}) y otro con lo que produce la ejecución (\texttt{Result}).
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    Etapa & Función & Qué hace \\
+    \midrule
+    IF  & \texttt{fetch} & Lee la palabra de la instrucción en el PC. \\
+    ID  & \texttt{decode\_operands} & Decodifica y lee los registros fuente. \\
+    EX  & \texttt{execute} & Calcula con la ALU o la FPU, la dirección efectiva y el siguiente PC. \\
+    MEM & \texttt{access\_memory} & Lee o escribe en la memoria de datos. \\
+    WB  & \texttt{write\_back} & Escribe el valor en el registro destino. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Funciones por etapa del procesador}
+\end{table}
+
+La etapa de ejecución no modifica registros ni memoria, y solo calcula. Esa separación es la que
+permite que en el segmentado cada etapa trabaje con una instrucción distinta en el mismo ciclo. El
+uniciclo se reescribió para llamar a las cinco funciones en orden, y su comportamiento no cambió.
+Se verificó con las 59 pruebas existentes y comparando el estado ciclo a ciclo en tres programas
+de clang.
+
+Este cambio se hizo en una rama propia y se integró a \texttt{development} mediante el pull
+request \#1. Después se fusionó \texttt{development} en la rama del segmentado.
+
+\paragraph{Programas de prueba del segmentado.}
+Se escribieron diez programas pequeños en ensamblador, cada uno pensado para provocar una situación
+concreta del segmentado.
+
+\begin{itemize}
+  \item Instrucciones independientes, sin riesgos (\texttt{indep}).
+  \item Dependencia de datos entre instrucciones seguidas, a distancia dos y con dos fuentes
+    dependientes (\texttt{raw}, \texttt{raw\_distancia2}, \texttt{raw\_doble}).
+  \item Uso de un dato recién cargado, pegado a la carga y con una instrucción en medio
+    (\texttt{loaduse}, \texttt{loaduse\_separated}).
+  \item Salto tomado y salto no tomado (\texttt{branch\_taken}, \texttt{branch\_not\_taken}).
+  \item Un bucle con salto hacia atrás (\texttt{loop}).
+  \item Almacenamiento y lectura de datos en memoria (\texttt{store\_data}).
+\end{itemize}
+
+Todos terminan con \texttt{ret} y dejan su resultado en \texttt{a0}, que el simulador toma como
+código de salida. Los que usan memoria reservan primero espacio en la pila, porque el puntero de
+pila empieza al final de la memoria, y lo restauran antes de terminar. Se comprobó que los diez
+corren correctamente en el uniciclo, con el valor de \texttt{a0} esperado.
+
+\paragraph{Análisis de riesgos.}
+Antes de escribir el segmentado se repasaron las técnicas para tratar los riesgos. Con cinco
+etapas, un programa de $N$ instrucciones sin ningún riesgo tarda
+
+\begin{equation*}
+  ciclos = N + 4
+\end{equation*}
+
+porque la primera instrucción tarda cinco ciclos y cada una de las siguientes termina un ciclo
+después. Los riesgos de datos se pueden resolver esperando (stall), o adelantando el dato desde
+las etapas de memoria o escritura. Aun con adelantamiento, una carga seguida de un uso inmediato
+obliga a esperar un ciclo. Los riesgos de control se resolvieron con la predicción de salto no
+tomado, que decide en la etapa de ejecución y descarta dos instrucciones si el salto se toma. El
+banco de registros escribe en la primera mitad del ciclo y lee en la segunda, por lo que una
+dependencia a tres instrucciones de distancia no genera ningún riesgo.
+
+\entrada{24 de noviembre de 2026}{Jose Andrés Chavarría Gamboa}
+
+\paragraph{Tareas realizadas.}
+Se escribió el esqueleto del procesador segmentado en un archivo nuevo, con los registros de
+segmentación y la clase del procesador. Todavía no ejecuta instrucciones, ya que el método que
+avanza un ciclo queda pendiente.
+
+\paragraph{Registros de segmentación.}
+Entre cada par de etapas hay un registro no arquitectónico que guarda lo necesario para que la
+siguiente etapa trabaje en el ciclo siguiente. En lugar de copiar las señales del diagrama de
+hardware una por una, se decidió reutilizar los objetos de datos que ya usan las funciones de
+etapa, de modo que no se repite código ni definiciones. El control no se guarda como señales
+aparte, ya que se obtiene de la propia instrucción y del resultado.
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}llX@{}}
+    \toprule
+    Registro & Guarda & Lo usa \\
+    \midrule
+    IF/ID  & palabra de la instrucción y su PC & decodificación \\
+    ID/EX  & instrucción, operandos leídos y PC & ejecución \\
+    EX/MEM & instrucción y resultado (valor, dirección, dato, siguiente PC) & memoria \\
+    MEM/WB & instrucción y resultado ya con el dato leído & escritura \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Contenido de los registros de segmentación}
+\end{table}
+
+Los registros son inmutables, de modo que una etapa no puede alterar por accidente lo que dejó la
+anterior. Una burbuja se representa dejando el registro vacío. El contador de programa, los
+registros y la memoria no forman parte de estos cuatro, porque sí son parte del estado del
+procesador.
+
+\paragraph{Clase del procesador.}
+La clase del segmentado hereda del procesador base. Recibe una bandera que indica si usa
+adelantamiento. Así las dos versiones (con stalls y con unidad de riesgos) son la misma clase, que
+se distingue solo en cómo resuelve un riesgo de datos, y se evita duplicar el resto. Al reiniciar,
+los cuatro registros quedan vacíos.
+
+\paragraph{Estado de las etapas.}
+El método que informa a la interfaz qué hay en cada etapa devuelve el texto de la instrucción de
+las etapas de fetch, decodificación, ejecución, memoria y escritura, o vacío si hay una burbuja.
+Para fetch y decodificación se decodifica la palabra solo para poder mostrarla, mientras que las
+otras tres ya tienen la instrucción guardada.
+
+\entrada{25 de noviembre de 2026}{Isac Marín Sirias}
+
+\paragraph{Tareas realizadas.}
+Se trajo a la rama de la interfaz el trabajo del procesador segmentado, que incluye las etapas
+separadas del uniciclo, para que la interfaz use el mismo código del simulador.
+
+\entrada{26 de noviembre de 2026}{Isac Marín Sirias}
+
+\paragraph{Tareas realizadas.}
+Se conectó la interfaz web con el uniciclo de Python. Con esto la interfaz ya no depende de
+trazas de demostración, y cada ciclo que se avanza lo calcula el simulador real.
+
+\paragraph{Adaptador en Python.}
+Un programa en Python recibe las peticiones de la interfaz y las traduce a llamadas al
+simulador. Mantiene una sesión por pestaña del navegador y atiende cuatro operaciones, que son
+ensamblar un programa, avanzar un ciclo, ejecutarlo completo y reiniciarlo. Cada respuesta
+entrega el estado del procesador (registros, memoria, etapas y métricas) en formato JSON. Las
+sesiones sin uso durante una hora se descartan, se permiten 64 como máximo al mismo tiempo, y
+un programa que supera el límite de ciclos se detiene con una falla.
+
+\paragraph{Servidor.}
+El servidor de Node.js inicia el proceso de Python y le pasa las peticiones. Antes de aceptarlas
+revisa que sean de tipo POST, que vengan en JSON, que se originen en la misma página y que no
+pasen de 2 MB.
+
+\paragraph{Programas de ejemplo.}
+El catálogo incluye cuatro programas (suma y memoria, operaciones bit a bit, salto condicional y
+multiplicación con división), y se agregó uno de prueba en ensamblador para la interfaz. Por
+ahora solo el uniciclo está habilitado.
+
+\entrada{27 de noviembre de 2026}{Byron Josué Bolaños Porras}
+
+\paragraph{Tareas realizadas.}
+Se implementó el procesador multiciclo junto con sus pruebas automáticas.
+
+\paragraph{Procesador multiciclo.}
+Ejecuta una instrucción a la vez y dedica un ciclo a cada etapa por la que pasa. Usa las mismas
+funciones de etapa del uniciclo y del segmentado, así que los tres procesadores comparten el
+cálculo y solo cambia cómo se reparte en el tiempo. Entre una etapa y la siguiente se guardan la
+palabra de la instrucción, la instrucción decodificada, los operandos y el resultado, que cumplen
+el papel de los registros intermedios del multiciclo. Las etapas que recorre una instrucción
+dependen de su tipo, porque solo pasa por MEM si accede a memoria y solo por WB si escribe un
+registro.
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}Xlc@{}}
+    \toprule
+    Tipo de instrucción & Etapas & Ciclos \\
+    \midrule
+    Carga (\texttt{lw}, etc.) & IF, ID, EX, MEM, WB & 5 \\
+    Almacenamiento (\texttt{sw}, etc.) & IF, ID, EX, MEM & 4 \\
+    Con registro destino y sin memoria (tipo R, inmediatos, \texttt{jal}, \texttt{jalr}) & IF, ID, EX, WB & 4 \\
+    Sin destino ni memoria (saltos condicionales) & IF, ID, EX & 3 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Etapas y ciclos por tipo de instrucción en el multiciclo}
+\end{table}
+
+Con esto, los ciclos totales de un programa salen de contar cuántas instrucciones hay de cada tipo.
+
+\begin{equation*}
+  ciclos = 5\,n_L + 4\,n_S + 4\,n_R + 3\,n_B
+\end{equation*}
+
+Aquí $n_L$ son las cargas, $n_S$ los almacenamientos, $n_R$ las instrucciones con destino y sin
+memoria, y $n_B$ las que no tienen destino ni memoria.
+
+\paragraph{Módulos activos.}
+En cada ciclo solo se marcan como activos los módulos de la etapa en curso. IF usa el contador de
+programa, la memoria de instrucciones y el registro de instrucción. ID usa el control, los bancos
+de registros y el generador de inmediatos. EX usa la ALU, la unidad de punto flotante, la unidad
+de saltos y el registro de salida de la ALU. MEM usa la memoria de datos y el registro de datos de
+memoria, y WB usa la escritura de resultado y los bancos de registros.
+
+\paragraph{Verificación.}
+Se agregaron cuatro pruebas. Una revisa las etapas por las que pasa cada tipo de instrucción, otra
+que un registro solo se escribe en WB, otra que un acceso inválido a memoria detiene el procesador
+con una falla, y otra que el multiciclo deja el mismo estado final que el uniciclo en todos los
+programas de prueba (registros, memoria, código de salida y número de instrucciones), usando más
+ciclos. Con ellas, el conjunto completo llegó a 72 pruebas que pasan.
+
+\entrada{28 de noviembre de 2026}{Byron Josué Bolaños Porras y Jose Andrés Chavarría Gamboa}
+
+\paragraph{Tareas realizadas (Byron).}
+Se conectó el multiciclo con la interfaz, se asignaron los tiempos de ciclo del uniciclo y el
+multiciclo, y el trabajo se integró a \texttt{development} mediante el pull request \#3.
+
+\paragraph{Conexión con la interfaz.}
+Se fusionó en la rama del multiciclo el trabajo de la interfaz. El adaptador en Python ahora
+recibe el modelo que se quiere usar al ensamblar el programa y crea un uniciclo o un multiciclo
+según corresponda. En la pantalla, cada uno de los dos lados puede elegir su modelo, con lo que se
+pueden comparar el uniciclo y el multiciclo corriendo el simulador real. Los modelos segmentados
+siguen sin estar habilitados.
+
+\paragraph{Tiempos de ciclo.}
+Se asignó un tiempo de ciclo de 0.75 ns al uniciclo y de 0.375 ns al multiciclo. El simulador suma
+ese tiempo en cada ciclo, así que el tiempo total de una ejecución es
+
+\begin{equation*}
+  T = ciclos \cdot t_{ciclo}
+\end{equation*}
+
+\paragraph{Tareas realizadas (Jose).}
+Se terminó el procesador segmentado sin adelantamiento. Se agregaron los saltos con vaciado del
+pipeline, la terminación del programa y la instrucción \texttt{ecall}, el conteo de instrucciones
+y la detección de riesgos de datos con detención (stall), incluidos los registros de punto
+flotante. Se amplió el archivo de pruebas del segmentado.
+
+\paragraph{Avance de un ciclo.}
+En cada ciclo primero se calcula la salida de cada etapa, de WB hacia IF, usando lo que había en
+los registros de segmentación al inicio del ciclo. Lo calculado se guarda aparte y solo al final
+se actualizan los cuatro registros juntos, que equivale al flanco de reloj. WB va primero para que
+ID lea los registros ya escritos. Cada etapa revisa antes si su registro de entrada está vacío, ya
+que eso es una burbuja y no hay nada que procesar. Las funciones de etapa son las mismas del
+uniciclo. Lo único que cambia es que cada una recibe sus datos del registro anterior, y que la
+instrucción y su PC viajan de un registro al siguiente junto con el dato nuevo que calculó la
+etapa.
+
+\paragraph{Saltos.}
+Se usa predicción de salto no tomado: el procesador sigue trayendo las instrucciones siguientes
+como si el salto no fuera a ocurrir. El salto se resuelve en EX. Allí se compara el siguiente PC
+calculado con el PC de la instrucción más cuatro, y si son distintos hubo un salto, tomado o
+incondicional. En ese caso las instrucciones que están en ID y en IF son del camino equivocado, así
+que no avanzan: no se decodifica la de ID y no se trae una nueva. El PC pasa a valer el destino del
+salto. Un salto tomado cuesta dos ciclos, que son las dos instrucciones descartadas, y uno no
+tomado no cuesta ninguno.
+
+\paragraph{Conteo de instrucciones y terminación.}
+Una instrucción se cuenta cuando termina su paso por WB, no cuando entra al pipeline, porque las
+descartadas por un salto o por una detención no deben contarse. El programa termina cuando el PC ya
+llegó al final de la memoria y los cuatro registros de segmentación están vacíos, lo que significa
+que la última instrucción ya salió de WB. El código de salida es el valor de \texttt{a0}.
+
+Para \texttt{ecall} y \texttt{ebreak} se aplica el mismo mecanismo de los saltos. Al llegar a EX se
+trata como un salto al final de la memoria, de modo que las instrucciones de atrás se descartan, y
+cuando la instrucción llega a WB el procesador se detiene con el código de salida que ella indica.
+Se agregó una prueba para comprobar que la instrucción siguiente a un \texttt{ecall} no se ejecuta.
+
+\paragraph{Riesgos de datos.}
+Un riesgo de datos ocurre cuando una instrucción en ID necesita leer un registro que una
+instrucción de adelante todavía no ha escrito. Solo importan las instrucciones que están en EX y en
+MEM. La que está en WB no cuenta, porque WB escribe en el mismo ciclo antes de que ID lea. Con
+$L_{ID}$ el conjunto de registros que lee la instrucción de ID, $W_{EX}$ el registro que escribe la
+de EX y $W_{MEM}$ el que escribe la de MEM, la detección y la decisión de detener son
+
+\begin{align*}
+  riesgo &= (W_{EX} \in L_{ID}) \lor (W_{MEM} \in L_{ID}) \\
+  stall  &= riesgo \land \lnot salto
+\end{align*}
+
+Si hubo un salto en el mismo ciclo no se detiene nada, porque la instrucción de ID se descarta de
+todos modos. Cada registro se representa con el par formado por su banco, entero o flotante, y su
+número, ya que el registro 11 entero y el 11 de punto flotante son distintos. El registro \texttt{zero} nunca
+cuenta como escrito, porque no se puede modificar. El registro \texttt{f0} sí cuenta, porque en el banco de
+punto flotante es un registro normal.
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}lX@{}}
+    \toprule
+    Tipo de instrucción & Registros que lee \\
+    \midrule
+    Enteras, cargas, saltos & \texttt{rs1} y \texttt{rs2}, del banco entero. \\
+    Almacenamiento de punto flotante & \texttt{rs1} entero (la dirección) y \texttt{rs2} flotante (el dato). \\
+    Punto flotante con formato propio & Hasta tres fuentes, cada una del banco que indica su formato. \\
+    \texttt{ecall} y \texttt{ebreak} & \texttt{a0} y \texttt{a7}, aunque no aparezcan en la instrucción. \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Registros leídos por la instrucción en ID}
+\end{table}
+
+Los registros que escribe una instrucción salen del tipo de destino que calcula la etapa de
+ejecución, que puede ser entero, flotante simple, flotante doble o ninguno, y del campo
+\texttt{rd}. Los almacenamientos y los saltos condicionales no escriben ningún registro.
+
+\paragraph{Detención.}
+Cuando hay una detención entra una burbuja a EX, la instrucción de ID se queda donde está en el
+registro IF/ID, no se trae ninguna instrucción nueva y el PC no cambia. Las etapas de adelante
+siguen avanzando para que el dato llegue a escribirse y el riesgo desaparezca solo. Según la
+distancia entre la instrucción que escribe y la que lee, el costo es
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}lXX@{}}
+    \toprule
+    Distancia & Dónde está el productor & Ciclos de detención \\
+    \midrule
+    1 (consecutivas) & EX & 2 \\
+    2 (una en medio) & MEM & 1 \\
+    3 o más & WB o ya terminó & 0 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Costo de un riesgo de datos sin adelantamiento}
+\end{table}
+
+Con esto el número de ciclos de un programa de $N$ instrucciones es
+
+\begin{equation*}
+  ciclos = N + 4 + detenciones + 2 \cdot saltos\ tomados
+\end{equation*}
+
+\paragraph{Verificación.}
+Los 15 programas de prueba del proyecto, entre ellos los generados con clang y los de punto flotante, terminan con los mismos
+registros, memoria, código de salida y número de instrucciones que el uniciclo. Se comprobaron los ciclos esperados
+con casos pequeños: un programa sin dependencias tarda $N+4$ ciclos, una dependencia entre
+instrucciones consecutivas agrega 2, una con una instrucción en medio agrega 1, y un salto tomado
+agrega 2. Con \texttt{pipeline\_raw}, de cuatro instrucciones, el resultado fue de 10 ciclos, que coincide con
+$4 + 4 + 2$. Se agregaron pruebas para estos casos y el conjunto completo llegó a 81 pruebas que pasan.
+
+\entrada{29 de noviembre de 2026}{Jose Andrés Chavarría Gamboa}
+
+\paragraph{Tareas realizadas.}
+Se terminó el procesador segmentado con adelantamiento, se asignaron tiempos de ciclo realistas a
+los cuatro procesadores a partir de una tabla de latencias con referencias, y todo se integró a
+\texttt{development} mediante los pull requests \#4 y \#5. Antes de empezar se incorporó a la rama
+del segmentado el trabajo de la interfaz de Isac, y las pruebas siguieron pasando.
+
+\paragraph{Una sola clase para las dos variantes.}
+El segmentado con detenciones y el segmentado con adelantamiento comparten el mismo código y se
+distinguen por una bandera al crear el procesador. Con la bandera apagada se comporta como lo
+descrito el 28 de noviembre. Con la bandera encendida se aplica lo que sigue.
+
+\paragraph{Adelantamiento.}
+En lugar de esperar a que una instrucción escriba su resultado en el banco de registros, el valor
+se toma directamente de la etapa donde ya existe. Cuando una instrucción llega a EX, se revisa si
+la instrucción que está en MEM o en WB escribe un registro que ella lee. Si es así, los
+operandos que se leyeron en ID se reemplazan por los que quedarían si esas escrituras ya se
+hubieran hecho, y si las dos instrucciones escriben el mismo registro gana la más reciente, que es
+la de MEM. Si ninguna escribe un registro que se lea, los operandos se dejan tal como salieron de
+ID. Esto funciona igual para registros enteros y de punto flotante, y para el dato que se guarda
+en un \texttt{sw} o un \texttt{fsw}.
+
+\paragraph{Detención por carga-uso.}
+El adelantamiento no resuelve el caso en que la instrucción de adelante es una carga, porque el
+dato recién existe al terminar MEM y la siguiente instrucción lo necesita al empezar EX. Ese es el
+único riesgo que sigue deteniendo el pipeline, y cuesta un solo ciclo. Con esto, el número de
+ciclos de un programa pasa a ser
+
+\begin{equation*}
+  ciclos = N + 4 + cargas\text{-}uso + 2 \cdot saltos\ tomados
+\end{equation*}
+
+Los riesgos de control no cambian, porque el salto se sigue resolviendo en EX y cuesta dos ciclos
+cuando se toma.
+
+\paragraph{Resultados.}
+El resultado de cada programa es el mismo que el del uniciclo y el de la variante con detenciones.
+Se comprobó además que el adelantamiento nunca usa más ciclos que las detenciones. Algunos casos
+medidos, de detenciones contra adelantamiento, son 10 y 8 ciclos en un programa con dependencias
+consecutivas, 28 y 20 en un ciclo con saltos y 1170 y 745 en uno de los programas generados con
+clang. En un programa con una carga seguida de su uso se pasa de 15 a 13 ciclos, y la detención de
+un ciclo que queda es la de carga-uso. Se agregaron pruebas para estos casos y el conjunto llegó a
+86 pruebas que pasan.
+
+\paragraph{Tiempos de ciclo.}
+Los valores de 0.75 ns para el uniciclo y 0.375 ns para el multiciclo no tenían una justificación,
+y el segmentado no tenía ninguno propio. Se armó una tabla de retardos de los elementos de
+hardware tomada del material de CS 61C de la Universidad de California en Berkeley, que usa la
+fórmula
+
+\begin{equation*}
+  t_{ciclo} \geq t_{clk\text{-}a\text{-}q} + t_{\text{camino combinacional más largo}} + t_{setup}
+\end{equation*}
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}Xr@{}}
+    \toprule
+    Elemento & Retardo (ps) \\
+    \midrule
+    Registro, salida después del flanco & 30 \\
+    Registro, tiempo de preparación & 20 \\
+    Multiplexor de 2 entradas & 25 \\
+    ALU & 200 \\
+    Lectura de memoria (instrucciones o datos) & 250 \\
+    Lectura del banco de registros & 100 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Retardos de los elementos de hardware}
+\end{table}
+
+El uniciclo suma todo el camino de una carga en un solo ciclo. En el multiciclo y el segmentado el
+ciclo lo marca la etapa más lenta, y cada etapa incluye el registro de salida y su tiempo de
+preparación, lo que da 300 ps para IF, 150 para ID, 275 para EX, 300 para MEM y 75 para WB. Con
+adelantamiento, la ALU recibe sus operandos por un multiplexor de tres entradas, que se modela
+como dos multiplexores de dos entradas, y la etapa EX sube a 325 ps. Es la etapa más lenta de esa
+variante, así que su ciclo es más largo que el de la variante con detenciones, tal como pide el
+enunciado.
+
+\begin{table}[h]
+  \centering
+  \begin{tabularx}{\textwidth}{@{}Xr@{}}
+    \toprule
+    Procesador & Ciclo (ns) \\
+    \midrule
+    Uniciclo & 0.900 \\
+    Multiciclo & 0.300 \\
+    Segmentado con detenciones & 0.300 \\
+    Segmentado con adelantamiento & 0.325 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Tiempo de ciclo de cada procesador}
+\end{table}
+
+Los valores quedaron en un solo módulo que leen los cuatro procesadores, y reemplazan los
+anteriores del uniciclo y el multiciclo. El tiempo total se calcula como ciclos por tiempo de
+ciclo, en vez de sumarlo ciclo a ciclo, para evitar errores de redondeo. La tabla de la
+demostración de la interfaz se actualizó con los mismos valores. Aunque el ciclo con adelantamiento
+es más largo, el adelantamiento sigue ganando en tiempo total, porque ahorra más ciclos de los que
+cuesta. Por ejemplo, el programa de clang mencionado antes tarda 351.0 ns con detenciones y
+242.1 ns con adelantamiento. Se agregaron tres pruebas que revisan que el tiempo sea ciclos por
+tiempo de ciclo, que el orden de los ciclos sea el esperado y que el adelantamiento siga siendo
+más rápido, con lo que el conjunto completo llegó a 89 pruebas que pasan.
+
+\paragraph{Integración.}
+El segmentado con adelantamiento se fusionó a \texttt{development} con el pull request \#4. Los
+tiempos de ciclo se hicieron en una rama nueva a partir de \texttt{development}, y se fusionaron
+con el pull request \#5.
+
+\entrada{2 de diciembre de 2026}{Jose Andrés Chavarría Gamboa}
+
+\paragraph{Tareas realizadas.}
+Se integró a \texttt{development} el trabajo de la interfaz que estaba solo en \texttt{master}, se
+elaboraron el diagrama general del sistema y los mockups que se presentan en la defensa, se
+probaron a mano los cuatro procesadores y el comparador desde la interfaz, y se escribieron
+programas en C para las pruebas del día siguiente.
+
+\paragraph{Integración.}
+Cuatro commits de la interfaz se habían subido directo a \texttt{master}, y por eso
+\texttt{development} no los tenía. Se creó una rama a partir de \texttt{development}, se le
+incorporó \texttt{master} y se fusionó con el pull request \#6. Esos commits traen las
+instrucciones comprimidas de 16 bits, las instrucciones atómicas, el reporte de los
+adelantamientos como eventos de riesgo y los archivos para el despliegue en Render. Con esto las
+pruebas automáticas llegaron a 98 y todas pasan. De ahora en adelante \texttt{master} solo debe
+recibir cambios desde \texttt{development}, como pide el enunciado.
+
+\paragraph{Diagrama general.}
+Se hizo en Mermaid, para poder editarlo como texto. Parte del usuario, que elige el procesador y el
+programa en la interfaz, pasa por el servidor local, por el compilador de C a ensamblador y por el
+ensamblador, llega al motor en Python y a los cuatro procesadores, y de ahí a las etapas comunes
+de la instrucción y a los módulos de hardware. El estado de cada ciclo vuelve a la interfaz, donde
+se dibuja el diagrama de módulos, las etapas, los registros, la memoria, las métricas y el
+historial. Se revisó contra la interfaz que funciona y los tiempos de ciclo se escribieron con la
+coma decimal que usa la propia interfaz.
+
+\paragraph{Mockups.}
+Se dibujaron como cajas y botones las cinco ventanas del sistema, que son el simulador, el
+inspector, las métricas, el comparador y el historial. Cada una lleva una leyenda numerada que
+explica qué hace cada zona. Se hicieron a partir de capturas de la interfaz real, de modo que lo
+que se muestra en la defensa coincide con lo que se ejecuta.
+
+\paragraph{Pruebas desde la interfaz.}
+Se ejecutó un programa de ejemplo en cada uno de los cuatro procesadores y el resultado fue el
+mismo en todos. En el uniciclo cada instrucción dura un ciclo de 0.9 ns y el diagrama resalta solo
+los módulos que esa instrucción usa. Por ejemplo, en una suma entre registros se encienden el PC,
+la memoria de instrucciones, el control, el banco de registros, la ALU y la escritura de
+resultado, mientras que el generador de inmediatos y la memoria de datos quedan apagados. En el
+multiciclo una suma con inmediato tarda cuatro ciclos de 0.3 ns, es decir 1.2 ns, y el PC solo
+cambia cuando la instrucción termina, en el cuarto ciclo. También se comprobó que el comparador
+ejecuta dos procesadores a la vez y que el historial guarda las ejecuciones completadas. La
+interfaz no permite retroceder un ciclo, así que para revisar un paso anterior hay que reiniciar y
+volver a avanzar.
+
+\paragraph{Programas de prueba en C.}
+El enunciado indica que el profesor propondrá un programa en C compilado con GodBolt para
+RISC-V rv32gc clang y que solo se usará el ensamblador generado. Se escribieron siete programas
+que cubren recorridos de arreglos, ciclos con dependencias de datos, recursión, saltos, división y
+resto, punto flotante y el caso de carga seguida de su uso. Se compilaron con las mismas opciones
+que usa la interfaz y se ejecutaron en los cuatro procesadores. Todos dieron el resultado
+esperado, que es 55 en la suma de un arreglo, 144 en la serie de Fibonacci, 120 en el factorial,
+19 en el ordenamiento, 10 en el conteo de primos, 22 en el de punto flotante y 50 en el de carga
+seguida de su uso. En este último, los ciclos fueron 29 en el uniciclo, 125 en el multiciclo, 55 en
+el segmentado con detenciones y 36 en el segmentado con adelantamiento, que da 26.1, 37.5, 16.5 y
+11.7 ns. En la serie de Fibonacci fueron 222, 951, 428 y 300 ciclos. Estos dos programas sirven
+para mostrar un riesgo que un procesador resuelve y el otro no, como pide el enunciado.
+
+\paragraph{Límites encontrados.}
+Un arreglo local de diez elementos con valores iniciales hizo que clang generara una llamada a
+\texttt{memcpy}, y el ensamblador falló porque el símbolo no estaba definido. Se resolvió
+declarando el arreglo como global. La causa es que el simulador ejecuta instrucciones, pero no
+tiene enlazador, biblioteca de C ni sistema operativo, así que funciones como \texttt{printf} o
+\texttt{malloc} no se pueden resolver. El enunciado no aclara si los programas del profesor las
+usan ni con qué nivel de optimización se compilan. Se decidió consultarlo con el profesor antes de
+la defensa y no modificar el motor a un día de la entrega.
+
+\paragraph{Integración de la documentación.}
+El diagrama general y los mockups se subieron en una rama aparte a partir de \texttt{development} y
+se fusionaron con el pull request \#7.
+
+
+\end{document}
