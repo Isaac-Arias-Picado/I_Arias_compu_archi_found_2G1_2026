@@ -61,6 +61,7 @@
     Git y GitHub & Control de versiones, ramas por tarea e integración mediante pull requests. \\
     Visual Studio Code & Edición del código y de la documentación. \\
     Node.js & Servidor local y pruebas de la interfaz web. \\
+    Mermaid & Diagrama general del sistema. \\
     Overleaf y \LaTeX{} & Redacción de la bitácora. \\
     \bottomrule
   \end{tabularx}
@@ -624,5 +625,76 @@ más rápido, con lo que el conjunto completo llegó a 89 pruebas que pasan.
 El segmentado con adelantamiento se fusionó a \texttt{development} con el pull request \#4. Los
 tiempos de ciclo se hicieron en una rama nueva a partir de \texttt{development}, y se fusionaron
 con el pull request \#5.
+
+\entrada{2 de diciembre de 2026}{Jose Andrés Chavarría Gamboa}
+
+\paragraph{Tareas realizadas.}
+Se integró a \texttt{development} el trabajo de la interfaz que estaba solo en \texttt{master}, se
+elaboraron el diagrama general del sistema y los mockups que se presentan en la defensa, se
+probaron a mano los cuatro procesadores y el comparador desde la interfaz, y se escribieron
+programas en C para las pruebas del día siguiente.
+
+\paragraph{Integración.}
+Cuatro commits de la interfaz se habían subido directo a \texttt{master}, y por eso
+\texttt{development} no los tenía. Se creó una rama a partir de \texttt{development}, se le
+incorporó \texttt{master} y se fusionó con el pull request \#6. Esos commits traen las
+instrucciones comprimidas de 16 bits, las instrucciones atómicas, el reporte de los
+adelantamientos como eventos de riesgo y los archivos para el despliegue en Render. Con esto las
+pruebas automáticas llegaron a 98 y todas pasan. De ahora en adelante \texttt{master} solo debe
+recibir cambios desde \texttt{development}, como pide el enunciado.
+
+\paragraph{Diagrama general.}
+Se hizo en Mermaid, para poder editarlo como texto. Parte del usuario, que elige el procesador y el
+programa en la interfaz, pasa por el servidor local, por el compilador de C a ensamblador y por el
+ensamblador, llega al motor en Python y a los cuatro procesadores, y de ahí a las etapas comunes
+de la instrucción y a los módulos de hardware. El estado de cada ciclo vuelve a la interfaz, donde
+se dibuja el diagrama de módulos, las etapas, los registros, la memoria, las métricas y el
+historial. Se revisó contra la interfaz que funciona y los tiempos de ciclo se escribieron con la
+coma decimal que usa la propia interfaz.
+
+\paragraph{Mockups.}
+Se dibujaron como cajas y botones las cinco ventanas del sistema, que son el simulador, el
+inspector, las métricas, el comparador y el historial. Cada una lleva una leyenda numerada que
+explica qué hace cada zona. Se hicieron a partir de capturas de la interfaz real, de modo que lo
+que se muestra en la defensa coincide con lo que se ejecuta.
+
+\paragraph{Pruebas desde la interfaz.}
+Se ejecutó un programa de ejemplo en cada uno de los cuatro procesadores y el resultado fue el
+mismo en todos. En el uniciclo cada instrucción dura un ciclo de 0.9 ns y el diagrama resalta solo
+los módulos que esa instrucción usa. Por ejemplo, en una suma entre registros se encienden el PC,
+la memoria de instrucciones, el control, el banco de registros, la ALU y la escritura de
+resultado, mientras que el generador de inmediatos y la memoria de datos quedan apagados. En el
+multiciclo una suma con inmediato tarda cuatro ciclos de 0.3 ns, es decir 1.2 ns, y el PC solo
+cambia cuando la instrucción termina, en el cuarto ciclo. También se comprobó que el comparador
+ejecuta dos procesadores a la vez y que el historial guarda las ejecuciones completadas. La
+interfaz no permite retroceder un ciclo, así que para revisar un paso anterior hay que reiniciar y
+volver a avanzar.
+
+\paragraph{Programas de prueba en C.}
+El enunciado indica que el profesor propondrá un programa en C compilado con GodBolt para
+RISC-V rv32gc clang y que solo se usará el ensamblador generado. Se escribieron siete programas
+que cubren recorridos de arreglos, ciclos con dependencias de datos, recursión, saltos, división y
+resto, punto flotante y el caso de carga seguida de su uso. Se compilaron con las mismas opciones
+que usa la interfaz y se ejecutaron en los cuatro procesadores. Todos dieron el resultado
+esperado, que es 55 en la suma de un arreglo, 144 en la serie de Fibonacci, 120 en el factorial,
+19 en el ordenamiento, 10 en el conteo de primos, 22 en el de punto flotante y 50 en el de carga
+seguida de su uso. En este último, los ciclos fueron 29 en el uniciclo, 125 en el multiciclo, 55 en
+el segmentado con detenciones y 36 en el segmentado con adelantamiento, que da 26.1, 37.5, 16.5 y
+11.7 ns. En la serie de Fibonacci fueron 222, 951, 428 y 300 ciclos. Estos dos programas sirven
+para mostrar un riesgo que un procesador resuelve y el otro no, como pide el enunciado.
+
+\paragraph{Límites encontrados.}
+Un arreglo local de diez elementos con valores iniciales hizo que clang generara una llamada a
+\texttt{memcpy}, y el ensamblador falló porque el símbolo no estaba definido. Se resolvió
+declarando el arreglo como global. La causa es que el simulador ejecuta instrucciones, pero no
+tiene enlazador, biblioteca de C ni sistema operativo, así que funciones como \texttt{printf} o
+\texttt{malloc} no se pueden resolver. El enunciado no aclara si los programas del profesor las
+usan ni con qué nivel de optimización se compilan. Se decidió consultarlo con el profesor antes de
+la defensa y no modificar el motor a un día de la entrega.
+
+\paragraph{Integración de la documentación.}
+El diagrama general y los mockups se subieron en una rama aparte a partir de \texttt{development} y
+se fusionaron con el pull request \#7.
+
 
 \end{document}
