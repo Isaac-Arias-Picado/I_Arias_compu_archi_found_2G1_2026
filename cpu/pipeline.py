@@ -112,7 +112,7 @@ class Pipeline(Processor):
                 self.active_modules.update(modules_used(instr) & {"alu", "fpu", "branch"})
                 if result_ex.halt:
                     jump = self.halt_address
-                elif result_ex.next_pc != self.idex.pc + 4:
+                elif result_ex.next_pc != self.idex.pc + instr.size:
                     jump = result_ex.next_pc
                 if jump is not None:
                     self.active_modules.update(("control", "pc", "hazard"))
@@ -149,7 +149,7 @@ class Pipeline(Processor):
                 occupied["IF"] = word
                 self.active_modules.update(("pc", "imem"))
                 new_ifid = IFID(word, self.pc)
-                self.pc += 4
+                self.pc += stage.instruction_size(word)
             elif jump is not None:
                 self.pc = jump
         except (MemoryAccessError, DecodeError, ExecutionError) as error:
@@ -195,17 +195,27 @@ class Pipeline(Processor):
             return None
 
     def is_load(self, instr):
-        return instr.name in LOAD_INFO or instr.name in FP_LOAD_INFO
+        return instr.fmt == 'A' or instr.name in LOAD_INFO or instr.name in FP_LOAD_INFO
 
     def forward_operands(self, instr, ops):
         # lo que escriben MEM y WB reemplaza lo que leyo ID
-        sources = self.register_read(instr)
-        pending = [p for p in (self.memwb, self.exmem) if p is not None]
-        if not any(self.register_write(p.instr, p.result.dest) in sources for p in pending):
+        sources = set(self.register_read(instr))
+        selected = []
+        # Si ambos productores escriben el mismo registro, gana el más reciente.
+        for origin, producer in (("MEM", self.exmem), ("WB", self.memwb)):
+            if producer is None:
+                continue
+            register = self.register_write(producer.instr, producer.result.dest)
+            if register in sources:
+                selected.append((origin, producer, register))
+                sources.remove(register)
+        if not selected:
             return ops
-        # copia de los registros con lo que viene en camino (el mas nuevo al final)
         regs, fregs = deepcopy(self.regs), deepcopy(self.fregs)
-        for p in pending:
-            stage.write_back(p.instr, p.result, regs, fregs)
+        self.active_modules.update(("hazard", "forward"))
+        for origin, producer, (bank, index) in selected:
+            stage.write_back(producer.instr, producer.result, regs, fregs)
+            self.hazards.append({"kind": "data", "resolution": "forward",
+                "label": f"{format_instruction(instr)} recibe {bank}{index} desde {origin} en EX por adelantamiento."})
         # se releen los operandos de esa copia
         return stage.decode_operands(instr.word, regs, fregs)[1]

@@ -1,3 +1,4 @@
+from isa import compressed
 from core.fregisters import FP_ABI_NAMES
 from core.registers import ABI_NAMES
 from isa.instructions import FP_FORMS, FP_LOADS, FP_STORES, RM_DYNAMIC, RM_NAMES
@@ -19,6 +20,24 @@ def format_fp(i):
 def format_instruction(i):
     name = i.name
     rd, rs1, rs2 = ABI_NAMES[i.rd], ABI_NAMES[i.rs1], ABI_NAMES[i.rs2]
+    if i.size == 2:
+        mnemonic, form, fields, imm = compressed.unpack(i.word)
+        args = []
+        for token in form.args.split():
+            if token in ("imm", "target"):
+                args.append(str(imm))
+            elif token in ("mem", "memsp"):
+                args.append(f"{imm}({ABI_NAMES[fields.get('rx', 2)]})")
+            elif token == "sp":
+                args.append("sp")
+            else:
+                names = FP_ABI_NAMES if token.startswith("f") else ABI_NAMES
+                args.append(names[fields[token.removeprefix("f")]])
+        return ("c." + mnemonic + " " + ", ".join(args)).rstrip()
+    if i.fmt == "A":
+        order = ("", ".rl", ".aq", ".aqrl")[(i.word >> 25) & 3]
+        args = [rd, f"({rs1})"] if name == "lr.w" else [rd, rs2, f"({rs1})"]
+        return name + order + " " + ", ".join(args)
     if name in NO_OPERANDS:
         return name
     if name in FP_LOADS:

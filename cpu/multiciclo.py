@@ -68,7 +68,7 @@ class Multiciclo(Processor):
             return "EX"
         if current == "EX":
             self.result = stage.execute(self.instr, self.ops, self.pc)
-            if self.instr.name in MEMORY_OPS:
+            if self.instr.fmt == 'A' or self.instr.name in MEMORY_OPS:
                 return "MEM"
         elif current == "MEM":
             self.result = stage.access_memory(self.instr, self.result, self.memory)
@@ -82,7 +82,7 @@ class Multiciclo(Processor):
         used = modules_used(self.instr) | {"ir"}
         if "alu" in used and self.instr.fmt != "B":
             used.add("aluout")
-        if self.instr.name in LOADS:
+        if self.instr.fmt == 'A' or self.instr.name in LOADS:
             used.add("mdr")
         return used & STAGE_MODULES[current]
 

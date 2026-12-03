@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: arquilab-riscv
+    runtime: docker
+    branch: master
+    plan: free
+    healthCheckPath: /

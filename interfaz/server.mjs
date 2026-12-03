@@ -5,7 +5,7 @@ import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const publicDirectory = await realpath(fileURLToPath(new URL('./public/', import.meta.url)));
-const host = '127.0.0.1';
+const host = process.env.ARQUILAB_HOST || '127.0.0.1';
 const port = Number(process.env.PORT ?? 4173);
 const contentTypes = {
   '.css': 'text/css; charset=utf-8',

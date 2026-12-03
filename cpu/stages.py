@@ -35,9 +35,16 @@ class Result:
     exit_code: int = None
 
 
+def instruction_size(word):
+    return 4 if word & 3 == 3 else 2
+
+
 def fetch(memory, pc):
     """IF: lee la palabra de instruccion en el PC."""
-    return memory.read(pc, 4)
+    low = memory.read(pc, 2)
+    if instruction_size(low) == 2:
+        return low
+    return low | memory.read(pc + 2, 2) << 16
 
 
 def decode_operands(word, regs, fregs):
@@ -57,8 +64,10 @@ def decode_operands(word, regs, fregs):
 def execute(i, ops, pc):
     """EX: ALU, FPU, direccion efectiva y siguiente PC. No toca registros ni memoria."""
     name, a, b = i.name, ops.a, ops.b
-    r = Result(next_pc=pc + 4)
-    if i.fmt == "R":
+    r = Result(next_pc=pc + i.size)
+    if i.fmt == 'A':
+        r = replace(r, address=a, data=b, dest='x')
+    elif i.fmt == "R":
         r = replace(r, value=alu(name, a, b), dest="x")
     elif name in ALU_IMM:
         r = replace(r, value=alu(ALU_IMM[name], a, i.imm), dest="x")
@@ -82,9 +91,9 @@ def execute(i, ops, pc):
     elif name == "auipc":
         r = replace(r, value=pc + i.imm, dest="x")
     elif name == "jal":
-        r = replace(r, value=pc + 4, dest="x", next_pc=pc + i.imm)
+        r = replace(r, value=pc + i.size, dest="x", next_pc=pc + i.imm)
     elif name == "jalr":
-        r = replace(r, value=pc + 4, dest="x", next_pc=(a + i.imm) & ~1)
+        r = replace(r, value=pc + i.size, dest="x", next_pc=(a + i.imm) & ~1)
     elif name == "ecall":
         service, a0 = ops.system
         if service not in SYSCALL_EXIT:
@@ -98,6 +107,8 @@ def execute(i, ops, pc):
 def access_memory(i, r, memory):
     """MEM: lee (deja el dato en value) o escribe en la memoria de datos."""
     name = i.name
+    if i.fmt == 'A':
+        return replace(r, value=memory.atomic_word(name, r.address, r.data))
     if name in LOAD_INFO:
         width, signed = LOAD_INFO[name]
         data = memory.read(r.address, width)

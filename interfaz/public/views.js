@@ -16,7 +16,7 @@ const registerAliases = [
   's5', 's6', 's7', 's8', 's9', 's10', 's11', 't3', 't4', 't5', 't6',
 ];
 
-const numberFormat = new Intl.NumberFormat('es-CR', { maximumFractionDigits: 2 });
+const numberFormat = new Intl.NumberFormat('es-CR', { maximumFractionDigits: 3 });
 const dateFormat = new Intl.DateTimeFormat('es-CR', {
   day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
 });
@@ -82,7 +82,7 @@ function diagram(model, frame, side) {
       bus('M357 55v-9h56v87h-94v-12', true)
     : bus('M129 81h35', true) + bus('M306 85h40', true) + bus('M319 85v36');
   const name = modelsInSpanish[model] || model;
-  return `<svg class="av-datapath" viewBox="0 0 420 158" role="img" aria-label="Camino de datos de ${esc(name)}">
+  return `<svg class="av-datapath" viewBox="0 0 420 195" role="img" aria-label="Camino de datos de ${esc(name)}">
     <defs><marker id="${markerId}" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto"><path d="M0 0L5 3L0 6Z" fill="var(--av-wire)"/></marker></defs>
     ${bus('M39 81H72', true)}${datapath}
     ${bus('M222 78h36', true)}${bus('M222 93h35', true)}
@@ -91,6 +91,12 @@ function diagram(model, frame, side) {
     ${bus('M131 26h16v15h126v26', true, true)}
     ${pipeline ? bus('M197 64V38', true, true) + bus('M161 26h-28', true, true) : ''}
     ${model === 'forward' ? bus('M319 85V38', true, true) + bus('M283 36v31', true, true) : ''}
+    ${bus('M99 102v20', true)}${bus('M132 132h13v-24h101v-10h16', true)}
+    ${bus('M132 85h7v84h24', true)}${bus('M231 169h26', true)}
+    ${bus('M309 169h18v-38h-41', true)}${bus('M271 130v21h-73v5', true)}
+    ${block('immgen', 'ImmGen', 66, 122, 66, 20)}
+    ${block('fregfile', 'Regs. FP', 163, 157, 68, 24)}
+    ${block('fpu', 'FPU', 258, 157, 51, 24)}
     ${secondary}${controlBlocks.join('')}
     ${block('pc', 'PC', 7, 68, 34, 29)}
     ${block('imem', 'Instr.', 75, 65, 55, 37, bankGlyph(102))}
@@ -223,9 +229,9 @@ export function renderLive({frame, program, view, tab, page, model}) {
     const risks = frame.hazards.map(event => esc(event.label)).join(' · ');
     return `<article class="av-panel av-model av-side-0 av-live-model"><div class="av-model-head"><h3>Procesador ${modelsInSpanish[model].toLowerCase()}</h3></div>
       <figure class="av-figure">${diagram(model,display,0)}</figure>
-      <div class="av-state"><span>Ciclo <b>${frame.cycle}</b></span><span>Tiempo <b>${frame.time_ns} ns</b></span><span>PC <b>0x${hex(frame.pc)}</b></span></div>
+      <div class="av-state"><span>Ciclo <b>${frame.cycle}</b></span><span>Tiempo <b>${numberFormat.format(frame.time_ns)} ns</b></span><span>PC <b>0x${hex(frame.pc)}</b></span></div>
       ${stageList(model, frame)}
-      ${model === 'stall' ? `<div class="av-hazards${risks ? ' av-has-risk' : ''}">${icon('risk')}<span>${risks || 'Sin riesgos en este ciclo'}</span></div>` : ''}
+      ${(model === 'stall' || model === 'forward') ? `<div class="av-hazards${risks ? ' av-has-risk' : ''}">${icon('risk')}<span>${risks || 'Sin riesgos en este ciclo'}</span></div>` : ''}
       <div class="av-active-modules"><span>Módulos activos</span><ul>${(frame.active_modules.length ? frame.active_modules : ['Ninguno']).map(name => '<li>' + esc(name) + '</li>').join('')}</ul></div></article>`;
   }
   if (view === 'metrics') return renderMetrics({models:[{id:model,label:modelsInSpanish[model]}],modelIds:[model],frames:[frame]});

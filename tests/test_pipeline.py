@@ -20,6 +20,18 @@ def run_both(source, forwarding=False):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_forward_event_identifies_the_latest_producer(self):
+        program = assemble("addi a0, zero, 1\naddi a0, zero, 2\nadd a1, a0, a0\nret")
+        pipe = Pipeline(program, forwarding=True)
+        for _ in range(5):
+            pipe.step()
+        events = [e for e in pipe.hazards if e.get("resolution") == "forward"]
+        self.assertEqual(len(events), 1)
+        self.assertIn("x10 desde MEM en EX", events[0]["label"])
+        self.assertIn("forward", pipe.active_modules)
+        pipe.run()
+        self.assertEqual(pipe.regs.read(11), 4)
+
     def test_snapshots_survive_speculative_fetch_and_match_cycle_events(self):
         pipe = Pipeline(assemble("addi a0, zero, 3\nadd a1, a0, a0\nret"))
         self.assertFalse(any(pipe.snapshot()["stages"].values()))

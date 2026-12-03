@@ -210,3 +210,15 @@
   .av-metrics { font-size: .78rem; }
   .av-metrics td { font-size: .86rem; }
 }
+#pair-inspector {
+  margin-block: 1rem;
+}
+#pair-inspector summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: .75rem;
+}
+#pair-inspector > label {
+  width: fit-content;
+  margin-bottom: .75rem;
+}
