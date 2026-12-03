@@ -82,6 +82,7 @@
       <div class="toolbar">
         <label class="control-group">Comparación<select id="pair-mode"><option value="live">Programas · simulador Python</option><option value="demo">Arquitecturas · demostración</option></select></label>
         <div id="pair-options" class="toolbar-fields"></div>
+        <button type="button" class="control-btn" id="pair-import"><i data-icon="upload"></i>Abrir C o ensamblador</button>
         <label class="control-group">Ritmo por ciclo<select id="pair-speed"></select></label>
         <label class="control-group" id="pair-risk-field">Pausar en riesgo<select id="pair-risk"></select></label>
         <div class="transport"><button class="control-btn" id="pair-reset">Reiniciar</button><button class="control-btn solid" id="pair-step">Un ciclo</button><button class="control-btn" id="pair-play">Reproducir</button><button class="control-btn" id="pair-run">Completar</button></div>
@@ -97,6 +98,9 @@
   <dialog id="program-dialog" aria-labelledby="dialog-title">
     <div class="dialog-head"><h2 id="dialog-title">Elegir programa</h2><button type="button" id="close-dialog" class="icon-only control-btn" aria-label="Cerrar"><i data-icon="close"></i></button></div>
     <div id="program-options"></div>
+    <label class="control-group" id="import-target-field" hidden>Ejecutar archivo en
+      <select id="import-target"><option value="both">Ambos procesadores</option><option value="0">Procesador A</option><option value="1">Procesador B</option></select>
+    </label>
     <div class="import-block">
       <h3>Abrir un programa</h3><p>Elegí un archivo C con <code>main</code> o un archivo de ensamblador. El código C se compila en esta computadora.</p>
       <button type="button" class="control-btn" id="real-example">Probar pipeline_raw.s</button>

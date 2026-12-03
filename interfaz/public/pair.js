@@ -50,6 +50,7 @@ function selector(label, options, value, change) {
 }
 
 function updateOptions() {
+  el('import').hidden = !isLive();
   const fields = isLive() ? sides.map(i => selector('Programa ' + 'AB'[i], programs, choices[i], p => { choices[i] = p; }))
     : [selector('Programa compartido', DEMOS, demo, p => { demo = p; })];
   el('options').replaceChildren(...fields);
@@ -171,6 +172,15 @@ el('inspection').onchange = event => {
 };
 el('run').onclick = () => execute('run');
 el('reset').onclick = () => execute('assemble');
+
+export function loadPairProgram(program, target) {
+  programs.push(program);
+  for (const side of sides) {
+    if (target === 'both' || Number(target) === side) choices[side] = program;
+  }
+  updateOptions();
+  void execute('assemble');
+}
 
 export function openPair(current, finished) {
   onFinished = finished;

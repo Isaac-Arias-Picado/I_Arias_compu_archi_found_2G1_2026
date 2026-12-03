@@ -1,5 +1,5 @@
 import { PROGRAMS, LIVE_MODELS, verifyProcessor } from './programs.js';
-import { openPair, pausePair } from './pair.js';
+import { openPair, pausePair, loadPairProgram } from './pair.js';
 import { renderHistory, renderLive } from './views.js';
 
 const byId = id => document.getElementById(id);
@@ -320,14 +320,21 @@ for (const item of PROGRAMS) {
   button.addEventListener('click', () => { selectProgram(item); dialog.close(); });
   byId('program-options').append(button);
 }
-byId('choose-program').addEventListener('click', () => {
-  pause();
+function openProgramDialog(forPair) {
+  if (forPair) pausePair(); else pause();
+  byId('dialog-title').textContent = forPair ? 'Cargar archivo para comparar' : 'Elegir programa';
+  byId('program-options').hidden = forPair;
+  byId('real-example').hidden = forPair;
+  byId('import-target-field').hidden = !forPair;
+  byId('import-target').value = 'both';
   byId('import-error').hidden = true;
   for (const button of dialog.querySelectorAll('[data-example]')) {
     button.setAttribute('aria-pressed', String(button.dataset.example === program.id));
   }
   dialog.showModal();
-});
+}
+byId('choose-program').addEventListener('click', () => openProgramDialog(false));
+byId('pair-import').addEventListener('click', () => openProgramDialog(true));
 byId('real-example').addEventListener('click', async () => {
   try {
     const response = await fetch('/pipeline_raw.s');
@@ -378,7 +385,8 @@ byId('local-file').addEventListener('change', async event => {
         cFile:file.name, cSource:source};
     }
     if (request.signal.aborted || !dialog.open) return;
-    selectProgram(next);
+    if (byId('import-target-field').hidden) selectProgram(next);
+    else loadPairProgram(next, byId('import-target').value);
     dialog.close();
   } catch (error) {
     if (request.signal.aborted || !dialog.open) return;

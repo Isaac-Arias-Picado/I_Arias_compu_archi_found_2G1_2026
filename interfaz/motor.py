@@ -95,9 +95,10 @@ def snapshot(key, cpu):
     return {"session": key, "frame": frame}
 
 
-for line in sys.stdin:
-    try:
-        result = handle(json.loads(line))
-    except Exception as error:
-        result = {"error": str(error)}
-    print(json.dumps(result, ensure_ascii=True), flush=True)
+if __name__ == "__main__":
+    for line in sys.stdin:
+        try:
+            result = handle(json.loads(line))
+        except Exception as error:
+            result = {"error": str(error)}
+        print(json.dumps(result, ensure_ascii=True), flush=True)
