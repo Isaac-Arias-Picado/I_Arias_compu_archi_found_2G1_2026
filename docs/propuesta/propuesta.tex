@@ -1,0 +1,185 @@
+% !TeX program = pdflatex
+\documentclass[10pt,journal,letterpaper]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{booktabs,graphicx,amsmath,float}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\begin{document}
+\title{ArquiLab: simulador de procesadores RISC-V para comparar organizaciones uniciclo, multiciclo y segmentadas}
+\author{Isaac Arias Picado, Byron Josué Bolaños Porras, Isac Marín Sirias y José Andrés Chavarría Gamboa%
+\thanks{Escuela de Ingeniería en Computadores, Instituto Tecnológico de Costa Rica, Cartago. CE 1107, Fundamentos de Arquitectura de Computadores. Proyecto Grupal 2, diciembre de 2026.}}
+\maketitle
+\begin{abstract}
+Se desarrolló ArquiLab, un simulador de cuatro procesadores RISC-V (uniciclo, multiciclo y dos segmentados) que ejecuta código ensamblador y permite comparar dos modelos ciclo a ciclo. Con él se investigó cómo se comparan los modelos en tiempo de ejecución y cuándo compensa el adelantamiento su mayor período de reloj. Se midieron diez programas, entre ensamblador escrito a mano y código generado por clang. El adelantamiento redujo los ciclos de los programas con dependencias entre 8 y 38\,\%, y el tiempo total entre 0,7 y 33\,\%, pero en un programa de instrucciones independientes resultó 8,3\,\% más lento. Se concluye que compensa cuando evita más del 7,7\,\% de los ciclos.
+\end{abstract}
+\begin{IEEEkeywords}
+RISC-V, segmentación, riesgos de datos, adelantamiento, simulación.
+\end{IEEEkeywords}
+
+\section{Identificación del problema complejo de ingeniería}
+Un procesador segmentado ejecuta varias instrucciones a la vez~\cite{ph}, pero una instrucción puede necesitar un valor que otra, más adelante en el cauce, todavía no ha escrito en el banco de registros. Resolver esa dependencia con esperas es sencillo y no agrega hardware, aunque cuesta ciclos. Resolverla con adelantamiento ahorra ciclos, pero agrega multiplexores en la entrada de la ALU, y eso alarga el período del reloj en la etapa que ya era la más cargada. A esto se suman los saltos, que cuestan ciclos aunque no haya datos pendientes, y las cargas, cuyo dato recién existe al terminar la etapa de memoria.
+
+Se trata de un problema complejo de ingeniería por varias razones. Primero, los requisitos entran en conflicto, pues más rendimiento en ciclos implica más hardware y un reloj más lento, y el diseño además debe ser correcto para cualquier programa. Segundo, no existe una solución única, ya que el resultado depende del programa que se ejecute. Tercero, exige un análisis profundo, porque combina la organización del procesador, un modelo de tiempos y programas reales, y no se resuelve con una fórmula conocida. Cuarto, involucra a varios interesados, ya que quien diseña, quien enseña y quien aprende necesitan ver con claridad qué hace el hardware en cada ciclo. Por último, el enunciado~\cite{curso} fija restricciones concretas. El conjunto de instrucciones debe ser RV32GC~\cite{riscv}, los programas deben poder generarse con GodBolt~\cite{godbolt}, deben existir cuatro organizaciones de procesador, dos de ellas deben ejecutarse a la vez, y se deben mostrar al menos tres métricas y las cinco etapas del cauce.
+
+El problema se plantea en dos niveles. En el primero hay que construir un simulador fiel de los cuatro procesadores. En el segundo, con ese simulador, se investiga la pregunta siguiente. Dado un conjunto de programas, ¿cómo se comparan en tiempo de ejecución los cuatro modelos, y bajo qué condiciones compensa el ahorro de ciclos del adelantamiento su mayor período de reloj?
+
+\section{Diseño de la propuesta de investigación}
+\subsection{Objetivos e hipótesis}
+El objetivo general es comparar el tiempo de ejecución de los cuatro modelos manteniendo fijos el programa y el resultado esperado. Los objetivos específicos son los siguientes.
+\begin{enumerate}
+\item Implementar y validar los cuatro procesadores sobre RV32GC.
+\item Asignar a cada uno un tiempo de ciclo a partir de retardos de hardware con una fuente citada.
+\item Medir ciclos, tiempo y CPI en programas que aíslan un fenómeno y en programas generados por un compilador.
+\item Determinar bajo qué condición el adelantamiento reduce el tiempo total.
+\end{enumerate}
+La variable que cambia es la organización del procesador. Se plantean dos hipótesis. H1 afirma que el adelantamiento disminuirá el tiempo total en los programas con dependencias de datos. H2 afirma que en un programa sin dependencias será más lento que la versión con esperas, pues no ahorra ciclos y paga un período mayor.
+
+\subsection{Sistema utilizado}
+Para obtener los datos se construyó ArquiLab, que se resume en la Fig.~\ref{fig:sistema}. El usuario elige el procesador y el programa en una interfaz web, y un servidor local atiende las peticiones. Si el programa es C, un compilador lo convierte a ensamblador RV32GC, y el ensamblador lo codifica y lo coloca en la memoria del procesador. Un motor en Python ejecuta el modelo elegido y devuelve el estado de cada ciclo, que la interfaz dibuja como módulos activos, etapas, registros, memoria y métricas. La interfaz permite comparar dos ejecuciones a la vez (Fig.~\ref{fig:mockup}), como lo pide el enunciado~\cite{curso}.
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=5mm and 7mm,
+  b/.style={draw,rounded corners=2pt,align=center,font=\footnotesize,minimum height=9mm,inner sep=3pt,fill=gray!6},
+  h/.style={b,fill=blue!10,minimum width=17mm},
+  a/.style={-{Stealth[length=2mm]},thick}]
+\node[b] (u) {Usuario};
+\node[b,right=of u] (g) {Interfaz\\web};
+\node[b,right=of g] (s) {Servidor\\Node.js};
+\node[b,right=of s] (c) {Compilador\\C a RV32GC};
+\node[b,right=of c] (e) {Ensamblador\\y decodificador};
+\node[b,right=of e] (m) {Motor\\Python};
+\draw[a] (u)--(g); \draw[a] (g)--(s); \draw[a] (s)--(c); \draw[a] (c)--(e); \draw[a] (e)--(m);
+\node[b,below=11mm of m] (p4) {Segmentado\\adelantamiento\\0,325 ns};
+\node[b,left=4mm of p4] (p3) {Segmentado\\esperas\\0,300 ns};
+\node[b,left=4mm of p3] (p2) {Multiciclo\\0,300 ns};
+\node[b,left=4mm of p2] (p1) {Uniciclo\\0,900 ns};
+\draw[a] (m)--(p4); \draw[a] (m)--(p3); \draw[a] (m)--(p2); \draw[a] (m)--(p1);
+\node[b,below=10mm of p2,xshift=-4mm,minimum width=60mm] (et) {Etapas comunes: IF, ID, EX, MEM y WB};
+\draw[a] (p1)--(et); \draw[a] (p2)--(et); \draw[a] (p3)--(et); \draw[a] (p4)--(et);
+\node[h,below=10mm of et,xshift=-52mm] (h1) {PC\\Mem. instr.\\Control};
+\node[h,right=3mm of h1] (h2) {Registros\\ImmGen\\ALU y FPU};
+\node[h,right=3mm of h2] (h3) {Mem. datos\\Saltos\\Escritura};
+\node[h,right=3mm of h3] (h4) {Riesgos y\\adelanta-\\miento};
+\draw[a] (et)--(h1); \draw[a] (et)--(h2); \draw[a] (et)--(h3); \draw[a] (et)--(h4);
+\node[b,right=14mm of h4] (st) {Estado de cada ciclo};
+\node[b,right=of st] (v) {Visualización\\en la interfaz};
+\draw[a,dashed] (h4)--(st); \draw[a,dashed] (st)--(v);
+\draw[a,dashed] (v.north) -- ++(0,26mm) -| (g.south);
+\end{tikzpicture}
+\caption{Diagrama general del sistema, desde el usuario hasta los módulos de hardware. Las líneas punteadas son la respuesta que vuelve a la interfaz.}\label{fig:sistema}
+\end{figure*}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{mockup_comparar.png}
+\caption{Mockup de la ventana Comparar. Cada lado muestra un procesador con su diagrama de módulos, las etapas y las métricas.}\label{fig:mockup}
+\end{figure}
+
+\subsection{Modelo de tiempo}
+El tiempo simulado se calcula como $T=N_{\mathrm{ciclos}}\,t_{\mathrm{ciclo}}$. El período se obtiene de los retardos de los elementos de hardware que se muestran en la Tabla~\ref{tab:ret}, tomados de un ejercicio de Berkeley~\cite{berkeley}, mediante
+\begin{equation}
+t_{\mathrm{ciclo}} \ge t_{\mathrm{clk\text{-}a\text{-}q}} + t_{\mathrm{camino\ combinacional\ m\acute{a}s\ largo}} + t_{\mathrm{setup}}.
+\end{equation}
+En el uniciclo el camino largo es el de una carga completa, y da 0,900~ns. En el multiciclo y en el segmentado el período lo fija la etapa más lenta, que es IF o MEM con 300~ps, y da 0,300~ns. Con adelantamiento, la ALU recibe sus operandos por un multiplexor de tres entradas, que se modela como dos de dos entradas, y la etapa EX sube de 275 a 325~ps, lo que da 0,325~ns. El retardo de lectura del banco de registros (100~ps) no aparece como tal en el ejercicio, sino que se dedujo para que el uniciclo sume los 900~ps que allí se indican.
+
+\begin{table}[H]
+\centering\caption{Retardos de los elementos de hardware.}\label{tab:ret}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Elemento & Retardo (ps)\\
+\midrule
+Registro, salida tras el flanco & 30\\
+Registro, tiempo de preparación & 20\\
+Multiplexor de dos entradas & 25\\
+ALU & 200\\
+Lectura de memoria & 250\\
+Lectura del banco de registros & 100\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[!t]
+\centering\caption{Resultados de la ejecución de cada programa. $N$ es el número de instrucciones completadas.}\label{tab:res}
+\small
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Uniciclo} & \multicolumn{2}{c}{Multiciclo} & \multicolumn{2}{c}{Segm. esperas} & \multicolumn{2}{c}{Segm. adelantamiento}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(l){9-10}
+Programa & $N$ & Ciclos & ns & Ciclos & ns & Ciclos & ns & Ciclos & ns\\
+\midrule
+Dependencia inmediata & 4 & 4 & 3,6 & 16 & 4,8 & 10 & 3,0 & 8 & 2,6\\
+Dependencia a distancia 2 & 5 & 5 & 4,5 & 20 & 6,0 & 10 & 3,0 & 9 & 2,9\\
+Carga seguida de uso & 8 & 8 & 7,2 & 33 & 9,9 & 15 & 4,5 & 13 & 4,2\\
+Salto tomado & 5 & 5 & 4,5 & 19 & 5,7 & 12 & 3,6 & 11 & 3,6\\
+Instrucciones independientes & 9 & 9 & 8,1 & 36 & 10,8 & 13 & 3,9 & 13 & 4,2\\
+Ciclo con saltos & 12 & 12 & 10,8 & 45 & 13,5 & 28 & 8,4 & 20 & 6,5\\
+Suma de cuadrados (clang) & 584 & 584 & 525,6 & 2430 & 729,0 & 1170 & 351,0 & 745 & 242,1\\
+Procesamiento de texto (clang) & 138 & 138 & 124,2 & 602 & 180,6 & 277 & 83,1 & 192 & 62,4\\
+Recursión y \texttt{switch} (clang) & 256 & 256 & 230,4 & 1076 & 322,8 & 492 & 147,6 & 337 & 109,5\\
+Punto flotante (clang) & 408 & 408 & 367,2 & 1711 & 513,3 & 832 & 249,6 & 513 & 166,7\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Variables, métricas, validación y plan de análisis}
+La variable independiente es el modelo de procesador y la dependiente es el tiempo simulado. También se registran los ciclos, el CPI y el valor final del registro \texttt{a0}. Se mantienen constantes el programa, el compilador, sus opciones y los retardos. Un resultado se acepta solo si los cuatro modelos devuelven el mismo \texttt{a0} y completan el mismo número de instrucciones. Como la simulación es determinista, una ejecución por programa y modelo basta para reportar el dato, sin repeticiones. El comportamiento de cada procesador además se comprueba con 98 pruebas automáticas que pasan.
+
+El análisis consistirá en calcular, para cada programa, el ahorro de ciclos y de tiempo del adelantamiento frente a las esperas, y en deducir la condición de equilibrio entre ambos a partir del modelo de tiempo.
+
+\subsection{Limitaciones}
+Los retardos provienen de un material de enseñanza y no de un chip real. No se modelan cachés, la memoria responde siempre en el mismo tiempo, los saltos no tienen predictor y cuestan dos ciclos cuando se toman, y los programas no pueden usar funciones de biblioteca como \texttt{printf} o \texttt{malloc}, pues no existe enlazador ni sistema operativo. Por eso las conclusiones valen para este modelo y no se extrapolan a un procesador comercial.
+
+
+
+\section{Ejecución de la metodología y obtención de datos}
+Se usaron diez programas del repositorio~\cite{repo}. Seis son de ensamblador escrito a mano, que aíslan un solo fenómeno: una dependencia inmediata (\texttt{raw}), una a distancia dos, una carga seguida de su uso, un salto tomado, un programa de instrucciones independientes y un ciclo con saltos. Los otros cuatro los generó clang, con el objetivo \texttt{rv32gc} y sin optimizar, y corresponden a una suma de cuadrados con una matriz, un procesamiento de texto, una recursión con \texttt{switch} y operaciones de punto flotante.
+
+El procedimiento, que cualquier persona puede repetir con el repositorio, fue el siguiente.
+\begin{enumerate}
+\item Iniciar la interfaz y abrir la ventana \emph{Comparar}.
+\item Cargar el programa en ambos lados, escogiendo en uno el modelo con esperas y en el otro el modelo con adelantamiento.
+\item Avanzar con \emph{Un ciclo} para seguir cada instrucción por IF, ID, EX, MEM y WB, y con \emph{Completar} para obtener las métricas finales.
+\item Repetir con el uniciclo y el multiciclo, y registrar ciclos, tiempo, instrucciones y \texttt{a0}.
+\end{enumerate}
+Los datos de la Tabla~\ref{tab:res} se verificaron además directamente en el motor de Python que usa la interfaz. En todos los programas los cuatro modelos devolvieron el mismo valor de \texttt{a0} y completaron el mismo número de instrucciones, con lo que se cumple el criterio de aceptación.
+
+
+
+\section{Análisis de los datos obtenidos}
+\subsection{Comparación de los cuatro modelos}
+El uniciclo ejecuta una instrucción por ciclo, así que sus ciclos son iguales a $N$, pero cada ciclo dura 0,9~ns. El multiciclo tiene un período tres veces menor, aunque cada instrucción necesita cuatro o cinco ciclos, y por eso su CPI ronda 4,2 en el programa más largo y su tiempo total resulta mayor que el del uniciclo (729,0 contra 525,6~ns). Esto es consecuencia del modelo y no un error, pues el multiciclo no busca ir más rápido sino reutilizar el hardware de una instrucción en sus distintas etapas. Los segmentados terminan un programa largo con un CPI cercano a 2,0 en la versión con esperas y a 1,3 en la versión con adelantamiento. En la suma de cuadrados, la versión con adelantamiento es 2,2 veces más rápida que el uniciclo.
+
+\subsection{Efecto del adelantamiento}
+Con dependencias de datos el adelantamiento siempre ahorró ciclos. En la dependencia inmediata pasó de 10 a 8 ciclos (20\,\%) y de 3,0 a 2,6~ns (13,3\,\%). En el ciclo con saltos bajó de 28 a 20 ciclos y de 8,4 a 6,5~ns. En los programas de clang, que son los que más se parecen a lo que se usaría en la práctica, el ahorro de ciclos fue de entre 31 y 38\,\%. Por ejemplo, la suma de cuadrados pasó de 1170 a 745 ciclos y de 351,0 a 242,1~ns, un 31\,\% menos de tiempo. El adelantamiento no elimina todas las esperas. En la carga seguida de su uso la versión con adelantamiento todavía pierde un ciclo, porque el dato recién existe al terminar la etapa de memoria, y por eso baja de 15 a 13 ciclos y no a 12.
+
+\subsection{Cuándo compensa el adelantamiento}
+Como el período con adelantamiento es mayor, el tiempo total mejora solo si los ciclos que se evitan compensan ese aumento. Con $C_e$ y $C_a$ los ciclos de cada versión, el adelantamiento gana cuando
+\begin{equation}
+C_a \cdot 0{,}325 < C_e \cdot 0{,}300 \iff \frac{C_a}{C_e} < \frac{0{,}300}{0{,}325} \approx 0{,}923,
+\end{equation}
+es decir, cuando evita más del 7,7\,\% de los ciclos de la versión con esperas. Los datos lo confirman. El salto tomado ahorra un ciclo de 12, un 8,3\,\%, y queda apenas por encima del umbral (3,600 contra 3,575~ns, que la tabla redondea a 3,6 en ambos). La dependencia a distancia dos ahorra 10\,\% de los ciclos y gana 2,5\,\% en tiempo. En el programa de instrucciones independientes no hay nada que adelantar, ambas versiones usan 13 ciclos y el adelantamiento resulta 8,3\,\% más lento (4,2 contra 3,9~ns). Esa pérdida es exactamente el cociente de los dos períodos. Además, el resultado es robusto frente a los retardos supuestos. En los programas de clang el menor ahorro fue de 30,7\,\% de los ciclos, de modo que el período con adelantamiento podría crecer hasta unos 0,43~ns, casi 133~ps más que el de las esperas, antes de que la ventaja desaparezca, y el modelo supone solo 25~ps de aumento.
+
+\section{Conclusiones a partir de los resultados}
+Se construyó un simulador que cumple las restricciones del enunciado, con cuatro procesadores que producen el mismo resultado en los diez programas medidos, y con él se respondió la pregunta planteada.
+
+Se confirmó H1. En nueve de los diez programas el adelantamiento fue más rápido que las esperas, con ahorros de ciclos de hasta 38\,\% y de tiempo de hasta 33\,\%. Se confirmó también H2. En el programa sin dependencias ambas versiones usaron los mismos ciclos y el adelantamiento fue 8,3\,\% más lento. Con esto se cumplió el objetivo de determinar la condición de equilibrio, que es que el adelantamiento compensa cuando evita más del 7,7\,\% de los ciclos, umbral que sale del cociente entre los dos períodos. Como los programas compilados con clang tienen muchas dependencias entre instrucciones cercanas, en ellos el beneficio fue claro y se mantiene aunque los retardos reales fueran bastante mayores que los supuestos.
+
+El multiciclo no resultó más rápido que el uniciclo en este modelo, y su utilidad está en el ahorro de hardware y no en el tiempo. Los dos segmentados fueron los más rápidos y el mejor de todos fue el que usa adelantamiento, con un CPI de 1,3 frente a 2,0 de las esperas en el programa más largo.
+
+Las conclusiones valen para este modelo, que depende de retardos de un material de enseñanza y no incluye cachés ni predictor de saltos. Se recomienda, para un diseño real, medir con los retardos de la tecnología elegida y con los programas esperados. Como trabajo futuro, se podría agregar un predictor de saltos, que atacaría el otro costo que el adelantamiento no resuelve, y medir programas con más saltos.
+
+\begin{thebibliography}{9}
+\bibitem{ph} D. A. Patterson y J. L. Hennessy, \emph{Computer Organization and Design RISC-V Edition: The Hardware/Software Interface}, 2.ª ed., Morgan Kaufmann, 2020. [En línea]. Disponible en: \url{https://shop.elsevier.com/books/computer-organization-and-design-risc-v-edition/patterson/978-0-12-820331-6}
+\bibitem{curso} L. Chavarría Zamora, \emph{Proyecto Grupal 2: Simulación de procesadores básicos}, CE 1107, Instituto Tecnológico de Costa Rica, 2026. Enunciado entregado en el curso.
+\bibitem{riscv} RISC-V International, \emph{The RISC-V Instruction Set Manual, Volume I: Unprivileged ISA}. [En línea]. Disponible en: \url{https://docs.riscv.org/reference/isa/}
+\bibitem{godbolt} M. Godbolt, \emph{Compiler Explorer}. [En línea]. Disponible en: \url{https://godbolt.org/}
+\bibitem{berkeley} University of California, Berkeley, \emph{CS 61C, Discussion 8: Pipelining}, verano de 2023. [En línea]. Disponible en: \url{https://inst.eecs.berkeley.edu/~cs61c/su23/pdfs/discussions/disc08.pdf}
+\bibitem{repo} Equipo de ArquiLab, \emph{Simulador de procesadores RISC-V}, commit \texttt{bdeb221}, 2026. [En línea]. Disponible en: \url{https://github.com/Isaac-Arias-Picado/I_Arias_compu_archi_found_2G1_2026}. Repositorio privado, con acceso para el profesor del curso.
+\end{thebibliography}
+\end{document}
