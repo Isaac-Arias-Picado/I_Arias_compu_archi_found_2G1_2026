@@ -7,7 +7,11 @@ ALWAYS_ACTIVE = {"pc", "imem", "control"}
 def modules_used(instr):
     name = instr.name
     modules = set(ALWAYS_ACTIVE)
-    if name in FP_LOAD_INFO:
+    if instr.fmt == "A":
+        modules |= {"regfile", "dmem", "writeback"}
+        if name.startswith("amo"):
+            modules.add("alu")
+    elif name in FP_LOAD_INFO:
         modules |= {"regfile", "immgen", "alu", "dmem", "fregfile", "writeback"}
     elif name in FP_STORE_WIDTH:
         modules |= {"regfile", "immgen", "alu", "dmem", "fregfile"}

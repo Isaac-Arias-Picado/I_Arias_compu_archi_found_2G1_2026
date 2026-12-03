@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from core.fregisters import FREG_INDEX
 from core.registers import REG_INDEX
-from isa import instructions as ins
+from isa import compressed, instructions as ins
 from isa.decoder import sign_extend
 
 MASK32 = 0xFFFFFFFF
@@ -276,9 +276,10 @@ class _Assembler:
                     if cur != "text":
                         raise AssemblerError("instruccion fuera de la seccion de codigo")
                     pc = len(buf["text"])
-                    for i, word in enumerate(self._instruction(st, pc)):
-                        buf["text"] += word.to_bytes(4, "little")
-                        listing.append((pc + 4 * i, word, st.text))
+                    for word in self._instruction(st, pc):
+                        width = 2 if st.name.startswith("c.") else 4
+                        listing.append((len(buf["text"]), word, st.text))
+                        buf["text"] += word.to_bytes(width, "little")
             except AssemblerError as e:
                 raise AssemblerError(f"linea {st.line}: {e}") from None
         return buf, self._labels, listing
@@ -289,7 +290,7 @@ class _Assembler:
             return 1
         if st.name.startswith("."):
             return NATURAL_ALIGNMENT.get(st.name, 1)
-        return 4
+        return 2
 
     def _directive(self, st, cur, buf):
         n, a = st.name, st.args
@@ -340,7 +341,9 @@ class _Assembler:
     @staticmethod
     def _pad(out, alignment, is_text):
         pad = -len(out) % alignment
-        if is_text and pad % 4 == 0:
+        if is_text and pad % 2 == 0:
+            if pad % 4:
+                out += b'\x01\x00'
             for _ in range(pad // 4):
                 out += NOP.to_bytes(4, "little")
         else:
@@ -500,6 +503,24 @@ class _Assembler:
         def ev(text):
             return self._eval(text, pc)
 
+        if mn.startswith("c."):
+            try:
+                return [compressed.encode(mn[2:], a, self, pc)]
+            except ValueError as error:
+                raise AssemblerError(str(error)) from None
+        base, _, suffix = mn.partition(".w")
+        atomic = base + ".w"
+        if ".w" in mn and atomic in ins.AMO_FUNCT5:
+            orders = {"": 0, ".rl": 1, ".aq": 2, ".aqrl": 3}
+            if suffix not in orders:
+                raise AssemblerError("sufijo de orden de memoria invalido")
+            need(2 if atomic == "lr.w" else 3)
+            offset, rs1 = self._mem(a[-1], pc)
+            if offset:
+                raise AssemblerError("la direccion atomica requiere desplazamiento cero")
+            rs2 = 0 if atomic == "lr.w" else reg(a[1])
+            return [enc_r(ins.AMO_FUNCT5[atomic] << 2 | orders[suffix],
+                          rs2, rs1, 2, reg(a[0]), 0x2f)]
         if mn in R_OPS:
             need(3)
             return [enc(mn, rd=reg(a[0]), rs1=reg(a[1]), rs2=reg(a[2]))]
